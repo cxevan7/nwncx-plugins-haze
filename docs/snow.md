@@ -43,6 +43,14 @@ five ragged runs gets a single short one. Near water (cx.water v2 `surface_cover
 the density rises by `iciclewater` and icicles grow up to half again as long, fully within 3 m, fading out by 15 m.
 Placeables are not in the tile triangles, so a house placed as a placeable hangs none.
 
+Each site carries how near water it hangs and how milky its ice is. By water the ice is clear spray ice: the radius is
+a taper times four seeded bulbs, with an onion-shaped drop, a narrow neck and a short spike near the tip, refracting
+hardest with the brightest rim. Away from water, seep ice off a low ledge or wall top (under 3 m) is milky white with
+ropey ridges and a wide root, nearly opaque but thin at its edges; a long one that nearly reaches the ground freezes into
+it on a lumpy mound. High eaves are between the two. Every eave icicle grows out of a strip of glaze (a skin under the
+edge and a lip down its face); one in eight grows a fused twin and one in seven is a nub. Inside, the ice has noise-driven
+frost streaks and trapped bubbles, and rime at the root.
+
 They grow toward the snow shown (or lying depth, full at 10 cm) over 15 minutes and melt over 5; an area entered with
 snow lying has them already. None draw indoors (cx.weather interior) or with no snow. They draw within 70 m of the focus
 through cx.pass v3 at `after.transparent`, reading the scene copy (`CX_PASS_SCENE`): tapered, rippled, slightly bent

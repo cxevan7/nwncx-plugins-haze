@@ -246,9 +246,9 @@ internal static unsafe class Checks
         for (int i = 0; i < n; i++)
             hung &= MathF.Abs(sites[i].Root.Y - 4.5f) < 1e-4f && MathF.Abs(sites[i].Root.Z - (3f - Icicles.LipM)) < 1e-4f
                     && sites[i].Root.X is > 2f and < 7f && sites[i].Length is > 0f and <= 1f && sites[i].Out == new Vector2(0f, 1f);
-        Expect(n >= 4 && n <= 20 && hung, $"a 5 m eave at 4 a metre hangs a clustered few along its lip, pointing out ({n})");
+        Expect(n >= 4 && n <= 26 && hung, $"a 5 m eave at 4 a metre hangs a clustered few along its lip, pointing out ({n})");
         int nt = Icicles.Place(tree, top, W, H, 0f, 0f, 4f, sites);
-        Expect(nt <= tree.Count && (nt == 0 || sites[0].Length <= Icicles.RaggedLength), $"a canopy gets at most one short icicle a run ({nt} of {tree.Count})");
+        Expect(nt <= 2 * tree.Count && (nt == 0 || sites[0].Length <= Icicles.RaggedLength), $"a canopy gets at most one short icicle (or a twin) a run ({nt} of {tree.Count})");
         n = Icicles.Place(runs, top, W, H, 0f, 0f, 4f, sites);
         var start = new int[2];
         Icicles.Bucket(sites, n, 0f, 0f, 1, 1, start);
@@ -303,7 +303,16 @@ internal static unsafe class Checks
         for (int i = 0; i < np; i++) mp += plain[i].Length / np;
         for (int i = 0; i < nb; i++) mb += boosted[i].Length / nb;
         Expect(nb > np * 1.4f && mb > mp * 1.1f, $"a roof by the water hangs more and longer icicles ({np} at {mp:F2} inland, {nb} at {mb:F2} by water)");
-        int n0 = Icicles.Place(new List<EdgeRun>(runs), top, W, W, 0f, 0f, 4f, boosted, wet, 0f);
+        int n0 = Icicles.Place(new List<EdgeRun>(runs), top, W, W, 0f, 0f, 4f, new IcicleSite[Icicles.MaxIcicles], wet, 0f);
         Expect(n0 == np, $"a water boost of 0 treats water like any other ground ({n0} vs {np})");
+        bool clear = true, glazed = false;
+        for (int i = 0; i < nb; i++) { clear &= boosted[i].Milky == 0f && boosted[i].Wet == 1f; glazed |= boosted[i].Glaze > 0f; }
+        Expect(clear && glazed, "by the water the ice is clear spray ice, and the eave is glazed between its icicles");
+        // inland, a 3 m eave over walked ground is a low ledge: seep ice, milky; with no ground known, a high eave, less so
+        int nl = Icicles.Place(new List<EdgeRun>(runs), top, W, W, 0f, 0f, 4f, boosted, null, 0f, flat);
+        float ml = 0f, mh = 0f;
+        for (int i = 0; i < nl; i++) ml += boosted[i].Milky / nl;
+        for (int i = 0; i < np; i++) mh += plain[i].Milky / np;
+        Expect(ml > 0.6f && mh > 0.3f && mh < ml && boosted[0].GroundZ == 0f, $"seep ice off a low ledge is milky, a high eave's less ({ml:F2}, {mh:F2})");
     }
 }

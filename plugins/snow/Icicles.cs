@@ -9,7 +9,7 @@ using CX.PluginSdk;
 
 namespace CX.Plugins.Snow;
 
-/// <summary>One icicle as the site image holds it: two RGBA32F texels.</summary>
+/// <summary>One icicle as the site image holds it: <see cref="Icicles.Texels"/> RGBA32F texels.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct IcicleSite
 {
@@ -19,6 +19,9 @@ internal struct IcicleSite
     /// <summary>Unit, toward the open sky; its own random seed; its thickness as a share of the usual.</summary>
     public Vector2 Out;
     public float Seed, Radius;
+    /// <summary>How near water it hangs (0..1: clear and lumpy), how milky its ice is, the ground under it, and the
+    /// half-width (m) of the glaze skin at its root (0 = none).</summary>
+    public float Wet, Milky, GroundZ, Glaze;
 }
 
 /// <summary>A run of edge texels in one line: covered texels whose neighbour toward (Dx, Dy) is open sky.</summary>
@@ -47,10 +50,11 @@ internal static unsafe class Icicles
     internal const float RaggedKeep = 0.2f, RaggedLength = 0.3f;
     /// <summary>How far under the blocker's top the icicles hang from: its lip.</summary>
     internal const float LipM = 0.05f;
-    /// <summary>Most icicles an area holds; the site image's columns (two texels each).</summary>
-    internal const int MaxIcicles = 16384, Columns = 32;
-    /// <summary>Vertices one icicle draws: 6 sides by 6 segments of quads, then an 8-face drip bead.</summary>
-    internal const int Vertices = 6 * 6 * 6 + 8 * 3;
+    /// <summary>Most icicles an area holds; the site image's columns (of <see cref="Texels"/> texels each).</summary>
+    internal const int MaxIcicles = 16384, Columns = 32, Texels = 3;
+    /// <summary>Vertices one icicle draws: 6 sides by 12 segments of quads, an 8-face drip bead (or ground mound), and
+    /// two quads of glaze at its root.</summary>
+    internal const int Vertices = 6 * 12 * 6 + 8 * 3 + 2 * 6;
     /// <summary>Draw bucket side (m), and the range (m) around the focus icicles draw out to.</summary>
     internal const float BucketM = 10f, RangeM = 70f;
     /// <summary>Seconds to grow from none to full under full snow, and to melt from full to none.</summary>
@@ -258,12 +262,14 @@ internal static unsafe class Icicles
 
     /// <summary>The icicles along each run into <paramref name="sites"/>: straight runs in clusters of mixed lengths at
     /// <paramref name="perM"/> a metre, a few ragged ones a single short icicle; near <paramref name="water"/> denser and
-    /// longer by <paramref name="boost"/>. Returns the sites written.</summary>
+    /// longer by <paramref name="boost"/>, clear and lumpy there, milky away from it. <paramref name="ground"/> (the highest
+    /// walkmesh face per texel) is what a long one may reach down to. Returns the sites written.</summary>
     internal static int Place(List<EdgeRun> runs, float[] top, int w, int h, float ox, float oy, float perM, IcicleSite[] sites,
-                              WaterNear? water = null, float boost = 0f)
+                              WaterNear? water = null, float boost = 0f, float[]? ground = null)
     {
         // eaves first and longest first, so a full area keeps them
         runs.Sort((a, b) => a.Straight != b.Straight ? (a.Straight ? -1 : 1) : b.Length.CompareTo(a.Length));
+        var m = new Maps(top, ground, w, h);
         int n = 0;
         foreach (EdgeRun r in runs)
         {
@@ -273,7 +279,6 @@ internal static unsafe class Icicles
             var start = new Vector2(ox + (r.X + 0.5f + r.Dx * 0.5f) / TexelsPerM - ax * 0.5f / TexelsPerM,
                                     oy + (r.Y + 0.5f + r.Dy * 0.5f) / TexelsPerM - ay * 0.5f / TexelsPerM);
             var along = new Vector2(ax, ay);
-            var outward = new Vector2(r.Dx, r.Dy);
             int key = r.X * 7919 + r.Y * 104729 + (r.Dx + 2) * 31 + r.Dy;
             if (!r.Straight)
             {
@@ -281,7 +286,7 @@ internal static unsafe class Icicles
                 float wb = boost * WaterWeight(water, start + along * s0);
                 if (Hash(key, 1, 0) >= RaggedKeep * (1f + wb) || n == sites.Length) continue;
                 float rl = RaggedLength * (0.5f + 0.5f * Hash(key, 3, 0)) * (1f + WaterLonger * wb);
-                sites[n++] = Site(r, top, w, h, start + along * s0, along, outward, s0, rl, key, 0);
+                n = Emit(m, r, start, s0, rl, boost > 0f ? WaterWeight(water, start + along * s0) : 0f, 0f, key, 0, sites, n);
                 continue;
             }
             float wave = 1.2f + 2f * Hash(key, 4, 0), phase = 6.2831853f * Hash(key, 5, 0);
@@ -292,28 +297,60 @@ internal static unsafe class Icicles
             {
                 float s = (k + 0.5f + (Hash(key, k, 6) - 0.5f) * 0.7f) / most;
                 if (s < 0.02f || s > len - 0.02f) continue;
-                float wb = boost * WaterWeight(water, start + along * s);
+                float wet = WaterWeight(water, start + along * s), wb = boost * wet;
                 if (Hash(key, k, 11) * (1f + boost) > 1f + wb) continue;
                 // the envelope gathers them into clusters, long in the middle, with gaps between
                 float e = 0.5f + 0.5f * MathF.Sin(6.2831853f * s / wave + phase);
                 if (Hash(key, k, 7) > 0.25f + 0.75f * e) continue;
                 float share = (0.2f + 0.8f * e) * (0.35f + 0.65f * MathF.Pow(Hash(key, k, 8), 0.7f)) * (1f + WaterLonger * MathF.Min(wb, 1f));
-                sites[n++] = Site(r, top, w, h, start + along * s, along, outward, s, share, key, k);
+                // nubs among them: a few barely started
+                if (Hash(key, k, 12) < NubShare) share *= 0.15f;
+                // the glaze reaches half way to the next icicle, a little more so neighbours' skins meet
+                float glaze = Math.Clamp(0.65f / (perM * (1f + wb)), 0.05f, 0.4f);
+                n = Emit(m, r, start, s, share, boost > 0f ? wet : 0f, glaze, key, k, sites, n);
             }
         }
         return n;
     }
 
-    private static IcicleSite Site(EdgeRun r, float[] top, int w, int h, Vector2 p, Vector2 along, Vector2 outward, float s,
-                                   float share, int key, int k)
+    /// <summary>Share of eave icicles that are nubs, and of all that grow a twin fused beside them.</summary>
+    internal const float NubShare = 0.15f, TwinShare = 0.12f;
+    /// <summary>Clearance (m) under which an edge away from water is a low ledge or wall top: seep ice, milky.</summary>
+    internal const float LedgeM = 3f;
+
+    /// <summary>The maps a placement reads.</summary>
+    private readonly record struct Maps(float[] Top, float[]? Ground, int W, int H);
+
+    /// <summary>One site at <paramref name="s"/> m along <paramref name="r"/>, and now and then a twin fused beside it.</summary>
+    private static int Emit(in Maps m, EdgeRun r, Vector2 start, float s, float share, float wet, float glaze, int key, int k,
+                            IcicleSite[] sites, int n)
     {
+        if (n == sites.Length) return n;
+        var along = new Vector2(r.Dy != 0 ? 1 : 0, r.Dx != 0 ? 1 : 0);
+        sites[n++] = Site(m, r, start + along * s, s, share, wet, glaze, key, k);
+        if (Hash(key, k, 13) >= TwinShare || n == sites.Length || share < 0.1f) return n;
+        float off = 0.035f + 0.025f * Hash(key, k, 14);
+        IcicleSite twin = Site(m, r, start + along * (s + off), s, share * (0.6f + 0.3f * Hash(key, k, 15)), wet, 0f, key, k + 50000);
+        sites[n++] = twin;
+        return n;
+    }
+
+    private static IcicleSite Site(in Maps m, EdgeRun r, Vector2 p, float s, float share, float wet, float glaze, int key, int k)
+    {
+        var along = new Vector2(r.Dy != 0 ? 1 : 0, r.Dx != 0 ? 1 : 0);
         int i = Math.Clamp((int)(s * TexelsPerM), 0, r.Length - 1);
         int x = r.X + (int)along.X * i, y = r.Y + (int)along.Y * i;
-        float z = EdgeZ(top, w, h, x, y, r.Dx, r.Dy);
+        float z = EdgeZ(m.Top, m.W, m.H, x, y, r.Dx, r.Dy);
+        int gx = x + r.Dx, gy = y + r.Dy;
+        float floor = m.Ground != null && (uint)gx < (uint)m.W && (uint)gy < (uint)m.H ? m.Ground[At(gx, gy, m.W)] : float.NegativeInfinity;
+        if (float.IsNegativeInfinity(floor)) floor = z - MaxClearM;
+        // spray-fed ice by water is clear; seep ice off low ledges and walls is milky with trapped air
+        float milky = (1f - wet) * (z - floor < LedgeM ? 0.85f : 0.45f) * (0.8f + 0.4f * Hash(key, k, 16));
+        float radius = (0.55f + 1.05f * MathF.Pow(Hash(key, k, 10), 1.5f)) * (1f + 0.4f * milky);
         return new IcicleSite
         {
-            Root = new Vector3(p, z), Length = Math.Clamp(share, 0.05f, MaxShare), Out = outward, Seed = Hash(key, k, 9),
-            Radius = 0.75f + 0.5f * Hash(key, k, 10),
+            Root = new Vector3(p, z), Length = Math.Clamp(share, 0.05f, MaxShare), Out = new Vector2(r.Dx, r.Dy), Seed = Hash(key, k, 9),
+            Radius = radius, Wet = wet, Milky = Math.Clamp(milky, 0f, 1f), GroundZ = floor, Glaze = glaze,
         };
     }
 
@@ -445,7 +482,7 @@ internal static unsafe class Icicles
         foreach (EdgeRun r in runs) { if (r.Straight) s.Straight++; else s.Ragged++; }
         var sites = new IcicleSite[MaxIcicles];
         WaterNear? water = boost > 0f ? Water(s.Wa) : null;
-        int count = Place(runs, b.Top, w, h, b.Ox, b.Oy, density, sites, water, boost);
+        int count = Place(runs, b.Top, w, h, b.Ox, b.Oy, density, sites, water, boost, b.High);
         s.ByWater = 0;
         for (int i = 0; i < count; i++) if (WaterWeight(water, new Vector2(sites[i].Root.X, sites[i].Root.Y)) > 0f) s.ByWater++;
         s.BucketsW = Math.Max(1, (int)MathF.Ceiling(w / TexelsPerM / BucketM));
@@ -512,7 +549,7 @@ internal static unsafe class Icicles
         s.Melt = Math.Clamp(s.Melt + (s.Grow < before ? dt : -dt) * 0.1f, 0f, 1f);
         if (interior || s.Grow < MinGrow || s.Count == 0 || s.Scene != s.Sn->GroundScene()) return;
         CxPassService* ps = s.Ps;
-        fixed (IcicleSite* t = s.Sites) ps->Image(s.Pass, Columns * 2, s.Sites.Length / Columns, CxPassAbi.Rgba32F, t, s.Gen);
+        fixed (IcicleSite* t = s.Sites) ps->Image(s.Pass, Columns * Texels, s.Sites.Length / Columns, CxPassAbi.Rgba32F, t, s.Gen);
         float maxLen = Cx.GetFloat(s.MaxLen) / 100f;
         float time = (float)((now - s.T0) / (double)Stopwatch.Frequency % 3600.0);
         ps->Set(rec, ULook, s.Melt, Columns, time, 0f);
