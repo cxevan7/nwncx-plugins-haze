@@ -24,6 +24,8 @@ internal static unsafe class Plugin
         public CxPassService* Ps;
         /// <summary>cx.creature, for /snow's report of the body under the focus; null on a CX without it.</summary>
         public CxCreatureService* Cr;
+        /// <summary>cx.water, whose surface map keeps snow off the water; null on a CX without it.</summary>
+        public CxWaterService* Wa;
         public int StandIn = -1, StandDepth = -1, BuildSec = -1, Slot = -1, Rise = -1;
         public int Pass = -1;
         public bool Said;
@@ -50,6 +52,7 @@ internal static unsafe class Plugin
         _s.Sn = Cx.Service<CxSnowService>("cx.snow", 1);
         _s.Ps = Cx.Service<CxPassService>("cx.pass", 1);
         _s.Cr = Cx.Service<CxCreatureService>("cx.creature", 1);
+        _s.Wa = Cx.Service<CxWaterService>("cx.water", 1);
         if (_s.Wx == null || _s.Sn == null || _s.Ps == null) { Cx.Log("this CX lacks cx.weather, cx.snow or cx.pass -- not loaded"); return 1; }
         DeclareKnobs();
         if (Cx.On("cx.weather.surface", CxAbi.After, &OnSurface) < 0 || Cx.On("cx.weather.edge", CxAbi.After, &OnEdge) < 0
@@ -211,7 +214,7 @@ internal static unsafe class Plugin
     {
         if (!Cx.GetBool(_s.StandIn)) return;
         Ground.GroundState g = _s.Ground;
-        Ground.Tick(g, _s.Sn, Cx.GetFloat(_s.Rise) / 100f);
+        Ground.Tick(g, _s.Sn, _s.Wa, Cx.GetFloat(_s.Rise) / 100f);
         CxWeatherState w = Weather();
         float depth = DepthNow(w.Snow, w.SnowStrength);
         if (depth < Layer.MinLayerM || g.W == 0 || g.Scene != _s.Sn->GroundScene() || (w.Flags & CxWeatherAbi.Interior) != 0) return;

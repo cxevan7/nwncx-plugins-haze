@@ -22,18 +22,37 @@ float CxWakeHeight(vec2 surf)
 }
 
 // A wading body's own water (CX_PLUG_WAKEBA/BB: xy, velocity xy; CX_PLUG_WAKEBR: xy their radii, 0 = none, z gain):
-// the bow wave it shoves up ahead, the hollow behind and the water piled along its flanks, scaled by its speed.
+// the bow wave it shoves up ahead, the hollow behind and the water piled along its flanks, scaled by its speed
+// through the water.
 const float CX_BODY_MOUND = 0.18, CX_BODY_RUN = 4.5, CX_BODY_REST = 0.02, CX_BODY_TILT = 1.5;
 
 float CxBodySq(float x) { return x * x; }
+
+// a wader reads a current more strongly than its speed alone; the surf's push surges in and drains back once a break
+const float CX_BODY_FLOW = 2.0, CX_BODY_SURGE_PERIOD = 2.2;
+
+/// The water's own movement (m/s) where a body stands, from CX's flow map: a channel's current, or the surf's push
+/// toward the shore. Zero on a CX without the map and in stages that do not read it.
+vec2 CxWakeWaterVel(vec2 xy)
+{
+#ifdef CX_WATER_FLOW
+    vec4 f = CxWaterFlow(xy);
+    float surge = 0.35 + 0.65 * sin(6.2831853 * CxClock() * 0.001 / CX_BODY_SURGE_PERIOD);
+    return f.xy * (mix(surge, 1.0, clamp(f.w, 0.0, 1.0)) * CX_BODY_FLOW);
+#else
+    return vec2(0.0);
+#endif
+}
 
 float CxBodyOne(vec2 p, vec4 b, float r, float gain)
 {
     if (r <= 0.0) return 0.0;
     vec2 d = p - b.xy;
     if (dot(d, d) > CxBodySq(8.0 * r + 1.0)) return 0.0;
-    float s = length(b.zw);
-    vec2 dir = s > 0.05 ? b.zw / s : vec2(1.0, 0.0);
+    // through the water, not over the ground: a body standing in a current shoves a bow wave upstream
+    vec2 vel = b.zw - CxWakeWaterVel(b.xy);
+    float s = length(vel);
+    vec2 dir = s > 0.05 ? vel / s : vec2(1.0, 0.0);
     float u = dot(d, dir), v = dot(d, vec2(-dir.y, dir.x)), back = max(-u, 0.0);
     float k = clamp(s / CX_BODY_RUN, 0.0, 1.2);
     // the bow wave sloshes a little as the legs drive through it
@@ -53,9 +72,10 @@ float CxBodyFrothOne(vec2 p, vec4 b, float r, float gain)
     if (r <= 0.0) return 0.0;
     vec2 d = p - b.xy;
     if (dot(d, d) > CxBodySq(8.0 * r + 1.0)) return 0.0;
-    float s = length(b.zw), k = clamp(s / CX_BODY_RUN, 0.0, 1.0) * min(gain, 1.0);
+    vec2 vel = b.zw - CxWakeWaterVel(b.xy);
+    float s = length(vel), k = clamp(s / CX_BODY_RUN, 0.0, 1.0) * min(gain, 1.0);
     if (k <= 0.0) return 0.0;
-    vec2 dir = b.zw / s;
+    vec2 dir = vel / s;
     float u = dot(d, dir), v = dot(d, vec2(-dir.y, dir.x)), back = max(-u, 0.0);
     float rho = length(d);
     // a collar round the legs, fullest at the front where they push into the water

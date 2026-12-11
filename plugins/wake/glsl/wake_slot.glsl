@@ -66,16 +66,28 @@ vec3 CxWakeDebug(vec2 xy)
 
 // Foam as streaks: two drifting layers of ridged noise make filaments, and the foam amount sets how much of the
 // pattern turns white, so thin foam is threads and thick foam fills in. Far off, where a pixel cannot hold the
-// threads, it shows the amount as a soft wash.
-float CxFoamCover(vec2 xy, float amount)
+// threads, it shows the amount as a soft wash. In a channel the threads ride the current (wake_sea's two layers).
+float CxFoamRidge(vec2 xy, vec2 wd, float t)
+{
+    float n1 = texture(uNoise, xy * 0.21 + wd * (t * 0.05)).r;
+    float n2 = texture(uNoise, mat2(0.8, 0.6, -0.6, 0.8) * xy * 0.53 - wd * (t * 0.08)).r;
+    return 0.6 * (1.0 - abs(2.0 * n1 - 1.0)) + 0.4 * (1.0 - abs(2.0 * n2 - 1.0));
+}
+
+float CxFoamCover(vec2 xy, float amount, vec4 flow)
 {
     if (amount <= 1e-3) return 0.0;
     vec2 wd;
     CxSeaWind(wd);
     float t = CxClock() * 0.001;
-    float n1 = texture(uNoise, xy * 0.21 + wd * (t * 0.05)).r;
-    float n2 = texture(uNoise, mat2(0.8, 0.6, -0.6, 0.8) * xy * 0.53 - wd * (t * 0.08)).r;
-    float ridge = 0.6 * (1.0 - abs(2.0 * n1 - 1.0)) + 0.4 * (1.0 - abs(2.0 * n2 - 1.0));
+    float ridge = CxFoamRidge(xy, wd, t), k = clamp(flow.w, 0.0, 1.0);
+    if (k > 0.01)
+    {
+        float c = t / CX_STREAM_CYCLE, p0 = fract(c), p1 = fract(c + 0.5), w0 = 1.0 - abs(1.0 - 2.0 * p0);
+        float run = w0 * CxFoamRidge(xy - flow.xy * (p0 * CX_STREAM_CYCLE), vec2(0.0), 0.0)
+                  + (1.0 - w0) * CxFoamRidge(xy - flow.xy * (p1 * CX_STREAM_CYCLE) + vec2(5.3, 2.9), vec2(0.0), 0.0);
+        ridge = mix(ridge, run, k);
+    }
     float a = clamp(amount, 0.0, 1.0);
     float cover = smoothstep(1.0 - a, 1.12 - 0.9 * a, ridge) * (0.55 + 0.45 * a);
     return mix(cover, 0.7 * a, smoothstep(30.0, 80.0, vDepth));
@@ -92,11 +104,12 @@ vec3 CxPlugWakeNormal(vec3 N, vec2 surf, vec3 surfN, out float foam)
         vec2 slope;
         float sea;
         cxWakeSeaH = CxSeaTotal(surf, slope, sea);
-        tilt += slope + CxWakeRipple(surf);
+        // the wind's ripples lie down where a current carries its own
+        tilt += slope + CxWakeRipple(surf) * (1.0 - 0.6 * clamp(cxSeaFlow.w, 0.0, 1.0));
         foam = 1.0 - (1.0 - clamp(foam, 0.0, 1.0)) * (1.0 - sea);
         foam = max(foam, CxFallFoam(surf, tilt));
         foam = max(foam, CxWakeBody(surf, tilt));
-        foam = CxFoamCover(surf, foam);
+        foam = CxFoamCover(surf, foam, cxSeaFlow);
         // a whisker of foam keeps CxPlugWakeFoam running for the scatter on bare water
         foam = max(foam, 1e-4);
     }

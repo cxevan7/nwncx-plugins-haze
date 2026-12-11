@@ -37,6 +37,7 @@ internal static unsafe class Checks
         Fill();
         Furrow();
         Stages();
+        Drowned();
         return _c.Failed.Count == 0 ? $"snowcheck: passed ({_c.Passed} checks)"
             : $"snowcheck: FAILED {_c.Failed.Count} of {_c.Passed + _c.Failed.Count}: {string.Join("; ", _c.Failed)}";
     }
@@ -178,5 +179,21 @@ internal static unsafe class Checks
         Expect(vs.Contains("uniform vec4 uSnowGrid;", StringComparison.Ordinal) && vs.Contains("uniform sampler2D uSnowGround;", StringComparison.Ordinal)
                && fs.Contains("uniform vec4 uSnowDepthP;", StringComparison.Ordinal) && !vs.Contains("layout(binding", StringComparison.Ordinal),
             "the stages declare the rings' uniforms and the ground map's sampler, with no unit of their own");
+    }
+    /// <summary>A 4 m water map at z 1 over ground: a stream bed at 0.5 and a bank at 1.05 lose their snow, a bank at
+    /// 1.5 and a bridge deck at 4 keep theirs, and ground off the map keeps its own.</summary>
+    private static void Drowned()
+    {
+        const int W = 6;
+        float[] walk = { 0.5f, 1.05f, 1.5f, 4f, float.NegativeInfinity, 0f };
+        byte[] snow = { 1, 1, 1, 1, 1, 1 };
+        // water map: 8 texels at 2 a metre from (0, 0), all water at z 1; the snow row runs along y 0.25
+        var z = new float[8 * 8];
+        var key = new byte[8 * 8];
+        Array.Fill(z, 1f);
+        Array.Fill(key, (byte)1);
+        int taken = Ground.Drown(walk, snow, W, 1, 0f, 0f, 1.2f, z, key, 8, 0f, 0f, 2f);
+        Expect(taken == 3 && snow[0] == 0 && snow[1] == 0 && snow[2] == 1 && snow[3] == 1 && snow[4] == 0 && snow[5] == 1,
+            $"snow leaves the water's bed and waterline only ({taken} taken; {string.Join(",", snow)})");
     }
 }

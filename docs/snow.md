@@ -25,6 +25,14 @@ Commands: `/snow` says the layer's depth, its ground map and what the server hol
 checks (the raster, settle and lift of the ground map, the rings, the fill and the server follow, the furrow, and the
 stages it hands over).
 
+## Water
+
+Snow never settles on water. Once the ground map is rastered, every texel where CX's water surface map (cx.water v2
+`surface_cover`) has water at or over the ground's top, within 10 cm, loses its snow: a stream or pond bed, the sea
+floor, and the bank at the waterline. The layer then thins to nothing over the last 0.75 m, as it does toward a wall.
+A bridge deck well above the water keeps its snow. A new water map (`surface_serial`) re-rasters at once. A CX without
+cx.water v2 keeps the old behaviour.
+
 ## Services
 
 ### cx.weather (v1) — `sdk/services/cx_weather.h`

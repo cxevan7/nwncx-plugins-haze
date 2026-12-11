@@ -131,6 +131,21 @@ larger of its sources' churn (2.3 per m/s of forcing) and a breaking crest (5 cm
 stays for seconds. `Sim.FoamStep` is the CPU twin, and `/wakecheck` checks it. The sea's whitecaps thin down the back
 of each wave, and the surf's broken water trails well behind its front.
 
+### Streams and currents
+
+CX's surface map carries a flow map beside it (`CxWaterFlow` in `cx_water_grid.glsl`, defined with `CX_WATER_FLOW`).
+Water with land on two opposite sides within 24 m, running on at least twice as far the other way, is a channel. Open
+water near a shore gets the surf's push toward that shore instead. The area's data does not give a channel's
+direction, so a channel runs north to south, or west to east when it lies east-west.
+
+- A channel has no swell, chop, whitecaps or shore break. Short riffles and its foam ride the current instead, as a
+  flow map does: two layers that drift and restart every 1.6 s, half a cycle apart, so bends never smear them.
+- Foam lines the banks, and the wind's ripples ease off where a current carries its own.
+- A wading body's bow wave, flanks and froth come from its speed through the water (its velocity minus twice the
+  water's). A body standing still in a stream piles water up on its upstream side and trails a V downstream. In the
+  surf, the pile follows the push as it surges in and drains back.
+- Without the flow map (an older CX, or the lit stage's painted water), all of this falls back to the sea.
+
 ## Services it uses
 
 - `cx.pass` v2: the compute step, `upload`, and `publish`.

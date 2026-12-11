@@ -1,0 +1,18 @@
+<!-- The snow plugin's own checks (/snowcheck in game) run as a plain console program: the raster, settle,
+     rings, fill, furrows and water, with no CX or GPU. Exits 1 when a check fails. -->
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../plugins/snow/*.cs" />
+    <Compile Include="../../sdk/dotnet/*.cs;../../sdk/dotnet/Services/*.cs" />
+    <Compile Include="Main.cs" />
+    <EmbeddedResource Include="../../plugins/snow/glsl/*.glsl" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

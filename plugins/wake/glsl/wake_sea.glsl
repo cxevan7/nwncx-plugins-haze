@@ -1,7 +1,8 @@
 // wake: the wind's sea, analytic and area-wide -- four Stokes swell waves within 30 degrees of the wind and four shorter
 // chop waves spread to 41 degrees, its
 // whitecaps, and a shore break whose crests run up the distance-to-shore field. Deterministic in (xy, clock), so the
-// grid's vertices (wake_z) and every water fragment (wake_slot) see one surface, with no window edge.
+// grid's vertices (wake_z) and every water fragment (wake_slot) see one surface, with no window edge. Water CX's flow
+// map calls a channel (land close on two opposite sides) has no sea or shore break: it runs with its current instead.
 // CX_PLUG_WAKESEA: x wind-wave strength 0..2, y whitecap amount 0..1, z shore-break strength 0..2, w 1 = on.
 // uAreaWind is WindManager's base wind as setglobalwind writes it: a world vector, direction x magnitude, z 0 from
 // CNWArea::SetWind (weak 1, strong 2; unbounded from the console); waves run along +xy (the way fog drifts).
@@ -189,16 +190,85 @@ float CxShoreBreak(vec2 xy, out vec2 slope, out float foam)
     return CxShoreAt(xy, m, g, slope, foam);
 }
 
-/// Sea plus shore break at xy: height (m), dh/dxy, foam 0..1 (whitecaps and surf); one map read.
+// a current's surface: four short riffles, carried down the current and restarted every cycle in two staggered
+// layers (a flow map's advection) so a bend never smears them; wavelength (m), height (m) in a fast current, heading
+const vec4 CX_STREAM_LEN = vec4(1.4, 0.95, 0.65, 1.15);
+const vec4 CX_STREAM_AMP = vec4(0.022, 0.015, 0.009, 0.017);
+const vec4 CX_STREAM_COS = vec4(1.0, 0.5, -0.5, 0.8192);
+const vec4 CX_STREAM_SIN = vec4(0.0, 0.8660, 0.8660, -0.5736);
+const vec4 CX_STREAM_PHASE = vec4(0.3, 2.2, 4.0, 5.4);
+// seconds a layer drifts before it restarts, and the current (m/s) the riffles are full at
+const float CX_STREAM_CYCLE = 1.6, CX_STREAM_FAST = 1.4;
+
+/// The flow map bilinear at xy (CxWaterFlow is nearest); zero on a CX without one.
+vec4 CxFlowMap(vec2 xy)
+{
+#ifdef CX_WATER_FLOW
+    if (uWaveMap.w <= 0.0 || uWaveMap.z <= 0.0) return vec4(0.0);
+    vec2 p = (xy - uWaveMap.xy) * uWaveMap.z - 0.5;
+    vec2 i = floor(p), f = p - i;
+    vec2 c = uWaveMap.xy + (i + 0.5) / uWaveMap.z;
+    float d = 1.0 / uWaveMap.z;
+    return mix(mix(CxWaterFlow(c), CxWaterFlow(c + vec2(d, 0.0)), f.x),
+               mix(CxWaterFlow(c + vec2(0.0, d)), CxWaterFlow(c + vec2(d)), f.x), f.y);
+#else
+    return vec4(0.0);
+#endif
+}
+
+/// The riffles at p: height (m), adding dh/dxy to slope.
+float CxStreamWaves(vec2 p, inout vec2 slope)
+{
+    float h = 0.0;
+    for (int i = 0; i < 4; i++)
+    {
+        vec2 D = vec2(CX_STREAM_COS[i], CX_STREAM_SIN[i]);
+        float k = 6.2831853 / CX_STREAM_LEN[i];
+        float th = k * dot(D, p) + CX_STREAM_PHASE[i];
+        h += CX_STREAM_AMP[i] * sin(th);
+        slope += (CX_STREAM_AMP[i] * k * cos(th)) * D;
+    }
+    return h;
+}
+
+/// A channel's current at xy given its flow f and shore distance b: height (m), dh/dxy, foam 0..1 (white water along
+/// the banks and on the riffles' peaks).
+float CxStreamAt(vec2 xy, vec4 f, float b, out vec2 slope, out float foam)
+{
+    slope = vec2(0.0);
+    foam = 0.0;
+    float k = clamp(f.w, 0.0, 1.0);
+    if (k <= 0.01 || CX_PLUG_WAKESEA.w <= 0.5) return 0.0;
+    float c = CxClock() * 0.001 / CX_STREAM_CYCLE, p0 = fract(c), p1 = fract(c + 0.5);
+    float w0 = 1.0 - abs(1.0 - 2.0 * p0);
+    vec2 s0 = vec2(0.0), s1 = vec2(0.0);
+    float h0 = CxStreamWaves(xy - f.xy * (p0 * CX_STREAM_CYCLE), s0);
+    float h1 = CxStreamWaves(xy - f.xy * (p1 * CX_STREAM_CYCLE) + vec2(3.7, 1.9), s1);
+    float amp = k * (0.35 + 0.65 * clamp(length(f.xy) / CX_STREAM_FAST, 0.0, 1.0)) * clamp(CX_PLUG_WAKESEA.x, 0.0, 2.0);
+    float h = (h0 * w0 + h1 * (1.0 - w0)) * amp;
+    slope = (s0 * w0 + s1 * (1.0 - w0)) * amp;
+    foam = k * clamp(0.55 * smoothstep(1.5, 0.2, b) + 0.35 * smoothstep(0.012, 0.03, h), 0.0, 1.0);
+    return h;
+}
+
+// the flow CxSeaTotal read last, for the caller's foam to drift with
+vec4 cxSeaFlow = vec4(0.0);
+
+/// Sea plus shore break at xy: height (m), dh/dxy, foam 0..1 (whitecaps and surf); in a channel the current's riffles
+/// and bank foam instead, blended by how much of a channel it is.
 float CxSeaTotal(vec2 xy, out vec2 slope, out float foam)
 {
-    vec2 g, ss, sh;
+    vec2 g, ss, sh, sc;
     vec4 m = CxSeaMap(xy, g);
+    vec4 f = CxFlowMap(xy);
+    cxSeaFlow = f;
+    float open = 1.0 - clamp(f.w, 0.0, 1.0);
     float h = CxSeaAt(xy, m.b, ss);
     float hs = CxShoreAt(xy, m, g, sh, foam);
     float caps = CxSeaCaps(xy, ss, h);
-    slope = ss + sh;
-    foam = 1.0 - (1.0 - foam) * (1.0 - caps);
-    return h + hs;
+    float run, hc = CxStreamAt(xy, f, m.b, sc, run);
+    slope = (ss + sh) * open + sc;
+    foam = 1.0 - (1.0 - foam * open) * (1.0 - caps * open) * (1.0 - run);
+    return (h + hs) * open + hc;
 }
 #endif

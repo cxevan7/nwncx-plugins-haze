@@ -21,6 +21,8 @@ jobs:
           dotnet-version: 10.0.401 # global.json pins the same SDK
       - name: Wake checks
         run: dotnet run --project tests/wake -c Release
+      - name: Snow checks
+        run: dotnet run --project tests/snow -c Release
       - name: Compile every plugin
         shell: bash
         run: |
