@@ -412,7 +412,19 @@ internal static unsafe class Plugin
         string field = s.Flat ? "the field is flat" : $"{s.Cells}x{s.Cells} cells at {Sim.Span / s.Cells * 100f:F0} cm, window at ({s.WinX}, {s.WinY})";
         return $"wake: {field}; {mask}; {s.BodyCount} body(ies) near, {s.SourceCount} source(s) last frame; "
              + $"{s.Src.Footfalls} footfall(s) ({s.Src.MadeUp} made up); {s.Steps} substep(s) over {s.Frames} frame(s); ice {s.Wa->Ice():F2}"
-             + (s.Mask.Water.Length > 0 ? "; " + Mask.Under(s.Mask, FocusFeet(s)) : "");
+             + (s.Mask.Water.Length > 0 ? "; " + Mask.Under(s.Mask, FocusFeet(s)) + FlowNote(s, FocusFeet(s)) : "");
+    }
+
+    /// <summary>/wake's report on the water's movement under the focus, which piles water against a wader. Cold.</summary>
+    private static string FlowNote(WakeState s, Vector3 feet)
+    {
+        if (s.Wa->Version < 3 || s.Wa->SurfaceFlow == null) return "; this CX reports no flow (cx.water 3)";
+        float* v = stackalloc float[4];
+        if (s.Wa->SurfaceFlow(feet.X, feet.Y, v) == 0) return "; no flow map here";
+        float speed = MathF.Sqrt(v[0] * v[0] + v[1] * v[1]);
+        if (speed < 0.01f) return "; the water here is still";
+        string way = MathF.Abs(v[1]) >= MathF.Abs(v[0]) ? (v[1] < 0f ? "south" : "north") : (v[0] > 0f ? "east" : "west");
+        return $"; the water moves {speed:F2} m/s {way}, channel {v[3]:F2}" + (v[2] > 0f ? $" ({v[2]:F0} m wide)" : "");
     }
 
     /// <summary>The focus point, at the height of the body nearest it when one is held (NaN otherwise).</summary>
