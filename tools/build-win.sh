@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
-# Cross-builds every plugin under plugins-src/ for Windows and stages each as <out>/<id>/: plugin.json, its
-# NativeAOT library and the helpers its manifest lists (ADR 0900). Run by build-win.sh, which has already set up
-# build/winsdk (the mirrored SDK and include overlay) and the clang-cl/lld-link toolchain this reuses.
-# A plugin whose helpers cannot be built here (no vendor SDK in build/deps) is left out and says so: a manifest
+# Cross-builds every plugin under plugins/ for Windows on Linux and stages each as <out>/<id>/: plugin.json, its
+# NativeAOT library and the helpers its manifest lists. It borrows a CX checkout's Windows toolchain: run CX's
+# build-win.sh there once (it sets up build/winsdk, the mirrored SDK and include overlay), then run this inside that
+# checkout's `nix develop .#win` shell. On Windows, tools/build.ps1 builds natively instead.
+#
+# Usage: tools/build-win.sh <out-dir> <cx-checkout>
+# A plugin whose helpers cannot be built here (no vendor SDK in the CX checkout's build/deps) is left out and says so: a manifest
 # naming a missing helper would only be refused at load.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -20,21 +23,21 @@ mkdir -p "$OUT" build/plugins-win
 # Helpers: native halves the C# plugins load from beside themselves.
 helpers_aitex() {
   [ -d "$AI/include" ] && [ -f "$AI/cx_upscale.onnx" ] || { echo "no ONNX Runtime in $AI"; return 1; }
-  bash plugins-src/aitex/native/build-cxai.sh >/dev/null || { echo "cxai.dll did not build"; return 1; }
+  bash plugins/aitex/native/build-cxai.sh "$CX" >/dev/null || { echo "cxai.dll did not build"; return 1; }
   cp build/cxai.dll "$AI"/bin/*.dll "$AI"/*.onnx "$1/" || return 1
   mkdir -p "$1/licenses" && cp "$AI"/licenses/* "$1/licenses/" || return 1
 }
 helpers_dlss() {
   [ -f "$DLSS/lib/nvsdk_ngx_s.lib" ] || { echo "no NVIDIA NGX SDK in $DLSS"; return 1; }
   # shellcheck disable=SC2086
-  clang-cl -LD -std:c++17 -O2 -MT -GS- -EHsc -DNDEBUG $WINC -I"$VKH" -I"$DLSS/include" plugins-src/dlss/native/cxdlss.cpp \
+  clang-cl -LD -std:c++17 -O2 -MT -GS- -EHsc -DNDEBUG $WINC -I"$VKH" -I"$DLSS/include" plugins/dlss/native/cxdlss.cpp \
     -Fe:build/cxdlss.dll -fuse-ld=lld-link -link -libpath:"$WABS/lib" "$DLSS/lib/nvsdk_ngx_s.lib" \
     libcpmt.lib advapi32.lib user32.lib kernel32.lib >/dev/null || { echo "cxdlss.dll did not build"; return 1; }
   cp build/cxdlss.dll "$DLSS/bin/nvngx_dlss.dll" "$1/" || return 1
   cp "$DLSS/LICENSE.txt" "$1/LICENSE-NVIDIA-DLSS.txt" || return 1
 }
 
-for dir in plugins-src/*/; do
+for dir in plugins/*/; do
   id=$(basename "$dir")
   ls "$dir"*.csproj >/dev/null 2>&1 || continue
   lib=$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['library'])" "$dir/plugin.json")
@@ -57,4 +60,5 @@ for dir in plugins-src/*/; do
   if [ -n "$missing" ]; then echo "   $id left out: no $missing"; rm -rf "$stage"; continue; fi
   rm -rf "${OUT:?}/$id" && cp -r "$stage" "$OUT/$id"
 done
+[ -n "$(ls -A "$OUT")" ] || { echo "!! no plugin was staged in $OUT" >&2; exit 1; }
 echo ">> plugins staged in $OUT:"; ls -1 "$OUT"
