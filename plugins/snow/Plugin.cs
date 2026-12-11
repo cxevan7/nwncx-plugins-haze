@@ -61,6 +61,7 @@ internal static unsafe class Plugin
         _s.Sn->Provide(self, &DepthAt, null);
         _s.Pass = DeclarePass(self);
         if (_s.Pass < 0) { Cx.Log($"cx.pass refused the layer ({_s.Pass}) -- not loaded"); return 1; }
+        Coat.Init(_s.Wx, _s.Sn);
         Cx.Command("snow", "Says how deep the snow you stand in lies, and what the server holds.", &OnStats);
         Cx.Command("snowcheck", "Runs the snow layer's own checks.", &OnCheck);
         Cx.Log("loaded");
@@ -265,7 +266,7 @@ internal static unsafe class Plugin
         string server = slot <= 0 ? "server depth: off (local snow)"
             : $"server slot {slot} = {(_s.Wx->ScriptableInt(slot, &cm) != 0 ? $"{cm} cm" : "unresolved")}, drawn {_s.Fill.ServerM * 100f:F1} cm, "
               + $"{(Stopwatch.GetTimestamp() - _s.Fill.SnapTicks) / (float)Stopwatch.Frequency:F0} s since arrival";
-        return $"{layer}; {server}; {Strides()}; {Under(depth)}";
+        return $"{layer}; {server}; {Strides()}; {Under(depth)}; {Coat.Stats()}";
     }
 
     /// <summary>The wading books: whether footfalls reach the plugin, join into strides and plough.</summary>

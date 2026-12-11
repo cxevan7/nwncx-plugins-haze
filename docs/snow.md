@@ -22,8 +22,8 @@ so each server the player visits remembers its own slot, and a server may hold i
 server that sends nothing there, the slot reads 0 cm and no layer stands until the player picks Off.
 
 Commands: `/snow` says the layer's depth, its ground map and what the server holds; `/snowcheck` runs the plugin's own
-checks (the raster, settle and lift of the ground map, the rings, the fill and the server follow, the furrow, and the
-stages it hands over).
+checks (the raster, settle and lift of the ground map, the rings, the fill and the server follow, the furrow, the
+stages it hands over, and snow on clothes).
 
 ## Water
 
@@ -32,6 +32,30 @@ Snow never settles on water. Once the ground map is rastered, every texel where 
 floor, and the bank at the waterline. The layer then thins to nothing over the last 0.75 m, as it does toward a wall.
 A bridge deck well above the water keeps its snow. A new water map (`surface_serial`) re-rasters at once. A CX without
 cx.water v2 keeps the old behaviour.
+
+## Snow on clothes
+
+`Coat.cs` keeps a coat of snow per creature near the focus (40 m, up to 64 a frame, 128 tracked, keyed by cx.creature's
+body id in a preallocated table; a body not listed for 30 s is let go). While snow falls outdoors (cx.weather: on, not
+an interior, kind snow, density above 0) a standing body's coat builds toward the coverage knob in about four minutes of
+heavy snow at build rate 1 (the rate is `0.2 + density`, so light snow builds slowly); a body cx.creature marks
+`CX_CREATURE_DOWN` (the server's damage level reads dead) builds six times faster and up to full, nearly buried. Indoors
+or once the snow stops a full coat melts off in 90 s. A body faster than 2.5 m/s sheds 0.004 a second for every m/s
+over. Each frame's value goes to CX through cx.creature v2 `set_coat`, which carries it to the body's lit opaque and
+cutout parts and to everything riding it (head, weapon, a VFX hat).
+
+`glsl/coat_slot.glsl` fills the lit stage's `coat` slot: snow on up-facing normals (a smoothstep on the normal's z whose
+threshold the coat lowers, broken by noise in the part's own frame), never on a face looking down, with a few grains
+that catch the light, rougher and non-metallic.
+
+| key | row | kind | default | tier |
+|---|---|---|---|---|
+| `coat` | Snow on clothes | toggle | on | user |
+| `coatrate` | Snow on clothes build rate | slider 0.25–4 step 0.25 | 1 | advanced |
+| `coatmax` | Snow on clothes coverage | slider 0.1–1 step 0.05 | 0.7 | advanced |
+
+`/snow` adds the bodies tracked, how many are down and the deepest coat; `/snowcheck` checks the build, the melt, the
+shed, the fallen's boost and the table.
 
 ## Services
 

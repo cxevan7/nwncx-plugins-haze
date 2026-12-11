@@ -4,7 +4,7 @@ using System.Numerics;
 
 namespace CX.Plugins.Snow;
 
-internal static unsafe class Checks
+internal static unsafe partial class Checks
 {
     private const int Side = 40;
     /// <summary>The footprint field's texels per metre in CX (1024 over 12.8 m): the furrow check's grid.</summary>
@@ -38,6 +38,7 @@ internal static unsafe class Checks
         Furrow();
         Stages();
         Drowned();
+        Coats();
         return _c.Failed.Count == 0 ? $"snowcheck: passed ({_c.Passed} checks)"
             : $"snowcheck: FAILED {_c.Failed.Count} of {_c.Passed + _c.Failed.Count}: {string.Join("; ", _c.Failed)}";
     }
