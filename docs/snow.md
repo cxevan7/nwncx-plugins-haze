@@ -34,10 +34,10 @@ stages it hands over, snow on clothes, and the icicles' edge finder, placement, 
 Clear icicles hang from the edges of what blocks the sky well above the ground. When the walkmesh, the water map or a
 setting changes (and then holds still for half a second), the plugin rasters the area at 25 cm: the lowest and highest
 walkmesh face over each texel (cx.snow `walk_faces`) and the top of the drawn tiles that are not walls (`tile_tris`).
-A texel is an edge toward a neighbour when something stands at least 1.2 m (at most 25 m) over that neighbour's ground,
-at least 1.2 m clear of the texel's own lowest face (so a cliff top or a deck walked on is ground, not a blocker), and
-the neighbour has nothing more than 0.6 m over its ground (open sky). A face steeper than 60 degrees (a cliff, a rock's side, a wall flush with the edge) running down through the edge texel from
-30 cm under its top to 30 cm over the ground beside it makes it a solid rim with no air under it, and it hangs none. A top within
+A texel is an edge toward a neighbour when something stands at least 0.6 m (at most 25 m) over that neighbour's ground,
+at least 1.2 m clear of the texel's own lowest face (so a cliff top or a deck walked on is ground, not a blocker, except
+within 3 m of water, where a ledge walked on drips into it), and
+the neighbour has nothing more than 0.6 m over its ground (open sky). A top within
 50 cm of water on CX's water map is the water's own surface (a lake over a lower bed reads like a roof from the
 walkmesh), and its edge is a shore that hangs none. Edge texels in a line, stepping no more than
 30 cm, make a run; a run 2 m or longer with less than 12 cm of second difference is an eave, a deck side or a ledge,

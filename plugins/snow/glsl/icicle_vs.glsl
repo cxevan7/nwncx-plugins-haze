@@ -75,6 +75,9 @@ void main()
     float drop = root.z - k.z;
     bool grounded = milky > 0.5 && drop - len < 0.25 * len && drop > 0.2;
     if (grounded) len = drop;
+    // a free one stops short of the ground under it: a low ledge's are short
+    else if (drop > 0.0) len = min(len, max(drop - 0.08, 0.0));
+    if (len < 0.01) { CxIciNone(); return; }
     float r0 = clamp(len * 0.085, 0.006, 0.05) * b.w;
     // a slight bend, mostly away from the wall, each its own way
     float ang = seed * 43.98;
