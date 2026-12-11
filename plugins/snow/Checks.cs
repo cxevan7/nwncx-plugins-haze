@@ -262,6 +262,14 @@ internal static unsafe partial class Checks
         Expect(flo[Texel(0, 1, 3)] < 0.05f && fhi[Texel(0, 1, 3)] > 2.9f && fhi[Texel(2, 1, 3)] > 0f && float.IsNegativeInfinity(fhi[Texel(1, 0, 3)]),
             $"a steep face marks each texel it crosses with the heights it spans there, and no other ({fhi[Texel(0, 1, 3)]:F2})");
 
+        // a water plane over a lower bed looks like a roof from the walkmesh; the water map says it is water
+        var wetMask = new bool[W * H];
+        for (int y = 8; y <= 17; y++)
+        for (int x = 8; x <= 27; x++) wetMask[Texel(x, y)] = true;
+        var shore = new List<EdgeRun>();
+        Icicles.Scan(top, low, high, W, H, shore, water: wetMask);
+        Expect(!shore.Exists(r => In(r, 8, 27, 8, 17)), "a water surface's edge is a shore and hangs no icicles");
+
         // a roof sloping down to its eave hangs from the eave, not from the slope half a texel in
         var slope = new float[] { 4f, 3.6f, 0f };
         Expect(MathF.Abs(Icicles.EdgeZ(slope, 3, 1, 1, 0, 1, 0) - (3.6f - 0.2f - Icicles.LipM)) < 1e-4f, "an eave on a slope hangs from its lip");

@@ -196,11 +196,13 @@ internal static unsafe class Icicles
 
     /// <summary>Is texel (x, y) an edge toward (dx, dy): a blocker over it well clear of the ground, open sky beside it?</summary>
     internal static bool IsEdge(float[] top, float[] low, float[] high, int w, int h, int x, int y, int dx, int dy,
-                                float[]? wallLo = null, float[]? wallHi = null)
+                                float[]? wallLo = null, float[]? wallHi = null, bool[]? water = null)
     {
         int ox = x + dx, oy = y + dy;
         if ((uint)ox >= (uint)w || (uint)oy >= (uint)h) return false;
         int c = At(x, y, w), o = At(ox, oy, w);
+        // a water surface's edge is a shore, not an eave: nothing hangs off it
+        if (water != null && water[c]) return false;
         float tc = top[c], ho = high[o];
         if (float.IsNegativeInfinity(tc) || float.IsNegativeInfinity(ho)) return false;
         // a cliff top or a deck walked on is ground, not a blocker: something must stand clear over the lowest face
@@ -229,7 +231,7 @@ internal static unsafe class Icicles
 
     /// <summary>Every run of edge texels into <paramref name="runs"/>; returns the edge texels found.</summary>
     internal static int Scan(float[] top, float[] low, float[] high, int w, int h, List<EdgeRun> runs,
-                             float[]? wallLo = null, float[]? wallHi = null)
+                             float[]? wallLo = null, float[]? wallHi = null, bool[]? water = null)
     {
         int edges = 0;
         foreach ((int dx, int dy) in Sides)
@@ -244,7 +246,7 @@ internal static unsafe class Icicles
                 for (int k = 0; k <= span; k++)
                 {
                     int x = alongY ? line : k, y = alongY ? k : line;
-                    bool edge = k < span && IsEdge(top, low, high, w, h, x, y, dx, dy, wallLo, wallHi);
+                    bool edge = k < span && IsEdge(top, low, high, w, h, x, y, dx, dy, wallLo, wallHi, water);
                     float z = edge ? EdgeZ(top, w, h, x, y, dx, dy) : 0f;
                     if (edge) edges++;
                     if (start >= 0 && (!edge || MathF.Abs(z - prev) > StepM))
@@ -376,6 +378,21 @@ internal static unsafe class Icicles
         };
     }
 
+    /// <summary>Each texel the water map puts within <see cref="WaterEdgeM"/> of water: a water plane's top, never a
+    /// blocker. Null with no water map.</summary>
+    internal static bool[]? WaterMask(WaterNear? water, int w, int h, float ox, float oy)
+    {
+        if (water == null) return null;
+        var m = new bool[w * h];
+        for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            m[At(x, y, w)] = water.At(new Vector2(ox + (x + 0.5f) / TexelsPerM, oy + (y + 0.5f) / TexelsPerM)) <= WaterEdgeM;
+        return m;
+    }
+
+    /// <summary>Within this (m) of the water map's water a drawn top is taken for the water's own surface.</summary>
+    internal const float WaterEdgeM = 0.5f;
+
     /// <summary>How near water a point is, 1 within <see cref="WaterNearM"/> fading to 0 at <see cref="WaterFarM"/>.</summary>
     internal static float WaterWeight(WaterNear? water, Vector2 p)
     {
@@ -492,11 +509,12 @@ internal static unsafe class Icicles
         var low = b.NegLow;
         for (int i = 0; i < low.Length; i++) low[i] = -low[i];
         var runs = new List<EdgeRun>();
-        s.Edges = Scan(b.Top, low, b.High, w, h, runs, b.WallLo, b.WallHi);
+        WaterNear? near = Water(s.Wa);
+        s.Edges = Scan(b.Top, low, b.High, w, h, runs, b.WallLo, b.WallHi, WaterMask(near, w, h, b.Ox, b.Oy));
         s.Straight = s.Ragged = 0;
         foreach (EdgeRun r in runs) { if (r.Straight) s.Straight++; else s.Ragged++; }
         var sites = new IcicleSite[MaxIcicles];
-        WaterNear? water = boost > 0f ? Water(s.Wa) : null;
+        WaterNear? water = boost > 0f ? near : null;
         int count = Place(runs, b.Top, w, h, b.Ox, b.Oy, density, sites, water, boost, b.High);
         s.ByWater = 0;
         for (int i = 0; i < count; i++) if (WaterWeight(water, new Vector2(sites[i].Root.X, sites[i].Root.Y)) > 0f) s.ByWater++;
