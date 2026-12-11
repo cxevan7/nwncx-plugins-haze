@@ -38,8 +38,10 @@ cx.water v2 keeps the old behaviour.
 `Coat.cs` keeps a coat of snow per creature near the focus (40 m, up to 64 a frame, 128 tracked, keyed by cx.creature's
 body id in a preallocated table; a body not listed for 30 s is let go). While snow falls outdoors (cx.weather: on, not
 an interior, kind snow, density above 0) a standing body's coat builds toward the coverage knob in about four minutes of
-heavy snow at build rate 1 (the rate is `0.2 + density`, so light snow builds slowly); a body cx.creature marks
-`CX_CREATURE_DOWN` (the server's damage level reads dead) builds six times faster and up to full, nearly buried. Indoors
+heavy snow at build rate 1 (the rate is `0.2 + density`, so light snow builds slowly); a body that is down builds six
+times faster and up to full, nearly buried. Down means the body's damagelevels.2da row (cx.creature's
+`CX_CREATURE_LEVEL_OF`, as the server sets it) is one of the `coatdown` rows, by default 5 (dead) and Haze's bleed-out
+and stabilized rows 17-21; on a CX that sends no row, `CX_CREATURE_DOWN` (dead) decides. Indoors
 or once the snow stops a full coat melts off in 90 s. A body faster than 2.5 m/s sheds 0.004 a second for every m/s
 over. Each frame's value goes to CX through cx.creature v2 `set_coat`, which carries it to the body's lit opaque and
 cutout parts and to everything riding it (head, weapon, a VFX hat).
@@ -53,6 +55,7 @@ that catch the light, rougher and non-metallic.
 | `coat` | Snow on clothes | toggle | on | user |
 | `coatrate` | Snow on clothes build rate | slider 0.25–4 step 0.25 | 1 | advanced |
 | `coatmax` | Snow on clothes coverage | slider 0.1–1 step 0.05 | 0.7 | advanced |
+| `coatdown` | Snow on clothes: down rows | text | `5,17-21` | advanced |
 
 `/snow` adds the bodies tracked, how many are down and the deepest coat; `/snowcheck` checks the build, the melt, the
 shed, the fallen's boost and the table.

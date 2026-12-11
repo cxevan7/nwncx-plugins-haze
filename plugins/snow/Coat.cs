@@ -22,6 +22,10 @@ internal static unsafe class Coat
     internal const float MinRate = 0.2f;
     /// <summary>How much faster a body that is down (dead to the server) gathers snow, and the coat it can reach.</summary>
     internal const float DownBoost = 6f, DownMax = 1f;
+    /// <summary>The damagelevels.2da rows read as down by default: the stock dead row and Haze's bleed-out and stabilized rows.</summary>
+    internal const string DownRowsDefault = "5,17-21";
+    /// <summary>damagelevels.2da rows a flags byte can name.</summary>
+    internal const int Rows = 256;
     /// <summary>Seconds for a full coat to melt off indoors or once the snow stops.</summary>
     internal const float MeltSec = 90f;
     /// <summary>A body faster than this (m/s) sheds a little coat, per second for every m/s over.</summary>
@@ -38,13 +42,15 @@ internal static unsafe class Coat
         public readonly float[] Seen = new float[Cap];
         public readonly bool[] Used = new bool[Cap];
         public readonly bool[] Down = new bool[Cap];
+        /// <summary>Which damage level rows count as down, from the coatdown knob.</summary>
+        public readonly bool[] DownRows = new bool[Rows];
         public readonly CxCreature[] Near = new CxCreature[NearCap];
         public float Clock;
         public int Tracked;
         public CxCreatureService* Cr;
         public CxWeatherService* Wx;
         public CxSnowService* Sn;
-        public int On = -1, Rate = -1, Max = -1;
+        public int On = -1, Rate = -1, Max = -1, DownList = -1;
         public bool Snowing, WasOn;
     }
 
@@ -67,6 +73,12 @@ internal static unsafe class Coat
         _s.Max = Cx.Slider("coatmax", "Snow on clothes coverage", 0.1f, 1f, 0.05f, 0.7f,
             "How much of a standing creature's up-facing surfaces snow can cover. The fallen can end up buried whatever this says.",
             CxAbi.TierAdvanced);
+        _s.DownList = Cx.Text("coatdown", "Snow on clothes: down rows", DownRowsDefault,
+            "The damagelevels.2da rows (as the server sends them) that mean a creature is down and gathers snow fast: numbers and "
+            + "ranges, comma separated. Stock NWN shows 0 to -9 HP as dead (5); Haze's bleed-out stages are 17-20, stabilized 21.",
+            CxAbi.TierAdvanced);
+        ParseRows(Cx.GetText(_s.DownList), _s.DownRows);
+        Cx.Host->KnobOnChange(_s.DownList, &OnDownList, null);
         byte[] slot = Encoding.UTF8.GetBytes("coat\0"), text = Encoding.UTF8.GetBytes(Glsl.Stage("coat_slot.glsl") + "\0");
         int rc;
         fixed (byte* ps = slot)
@@ -90,6 +102,27 @@ internal static unsafe class Coat
         if (speed > ShedSpeed) amount -= dt * ShedPerMps * (speed - ShedSpeed);
         return Math.Clamp(amount, 0f, 1f);
     }
+
+    /// <summary>Is a body with <paramref name="flags"/> down: its damage level row is one of the down rows, or, on a CX that
+    /// sends no row, the stock dead flag.</summary>
+    internal static bool IsDown(CoatState s, int flags)
+        => (flags & CxCreatureAbi.Level) != 0 ? s.DownRows[CxCreatureAbi.LevelOf(flags)] : (flags & CxCreatureAbi.Down) != 0;
+
+    /// <summary><paramref name="text"/> ("5,17-21") into <paramref name="rows"/>; anything unreadable is skipped.</summary>
+    internal static void ParseRows(string text, bool[] rows)
+    {
+        Array.Clear(rows);
+        foreach (string part in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int dash = part.IndexOf('-', 1);
+            string a = dash > 0 ? part[..dash] : part, b = dash > 0 ? part[(dash + 1)..] : part;
+            if (!int.TryParse(a, out int lo) || !int.TryParse(b, out int hi)) continue;
+            for (int r = Math.Max(0, Math.Min(lo, hi)); r <= Math.Min(Rows - 1, Math.Max(lo, hi)); r++) rows[r] = true;
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnDownList(void* user, int knob) => ParseRows(Cx.GetText(_s.DownList), _s.DownRows);
 
     /// <summary>True when snow falls where the player is: CX draws the weather, the area is not an interior, and it is snow.</summary>
     internal static bool SnowingOutdoors(in CxWeatherState w)
@@ -137,7 +170,7 @@ internal static unsafe class Coat
         {
             int k = Slot(s, c.Id, snowing);
             if (k < 0) continue;
-            bool down = (c.Flags & CxCreatureAbi.Down) != 0;
+            bool down = IsDown(s, c.Flags);
             float speed = new Vector2(c.Vel.X, c.Vel.Y).Length();
             s.Amount[k] = Step(s.Amount[k], dt, snowing, density, down, speed, rate, max);
             s.Down[k] = down;

@@ -44,6 +44,19 @@ internal static unsafe partial class Checks
         w = new CxWeatherState { Kind = CxWeatherAbi.KindRain, Density = 1f, Flags = CxWeatherAbi.On };
         Expect(!Coat.SnowingOutdoors(w), "rain builds none");
 
+        // damage level rows: Haze's bleed-out and stabilized rows are down, undead and hidden are not
+        var rows = new Coat.CoatState();
+        Coat.ParseRows(Coat.DownRowsDefault, rows.DownRows);
+        static int Lv(int row) => CxCreatureAbi.Level | row << 8 | (row == 5 ? CxCreatureAbi.Down : 0);
+        Expect(Coat.IsDown(rows, Lv(5)) && Coat.IsDown(rows, Lv(17)) && Coat.IsDown(rows, Lv(20)) && Coat.IsDown(rows, Lv(21)),
+            "the dead row and each bleed-out and stabilized row are down");
+        Expect(!Coat.IsDown(rows, Lv(0)) && !Coat.IsDown(rows, Lv(4)) && !Coat.IsDown(rows, Lv(22)) && !Coat.IsDown(rows, Lv(23)),
+            "living, undead and hidden rows are not down");
+        Expect(Coat.IsDown(rows, CxCreatureAbi.Down) && !Coat.IsDown(rows, 0), "with no row sent, the stock dead flag decides");
+        Coat.ParseRows(" 3 , 9-7, x, -2, 300", rows.DownRows);
+        Expect(rows.DownRows[3] && rows.DownRows[7] && rows.DownRows[9] && !rows.DownRows[5] && !rows.DownRows[10],
+            "the down rows knob reads numbers and either-way ranges and skips the rest");
+
         // the table: two bodies, one fallen; a tick while it snows tracks and coats both, and the fallen more
         var s = new Coat.CoatState();
         _sink.Set.Clear();
