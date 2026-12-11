@@ -148,7 +148,9 @@ internal static unsafe class Plugin
     {
         var c = (CxWeatherSurfaceCtx*)ctx;
         long now = Stopwatch.GetTimestamp();
-        if ((c->Flags & CxWeatherAbi.SurfaceCleared) != 0) { Layer.Clear(_s.Fill, now); Publish(0f); return CxAbi.Continue; }
+        // indoors (interior or underground) with nothing falling, the module-wide server depth lays nothing
+        bool indoors = (Weather().Flags & CxWeatherAbi.Interior) != 0 && (c->Flags & CxWeatherAbi.SurfaceSnowing) == 0;
+        if ((c->Flags & CxWeatherAbi.SurfaceCleared) != 0 || indoors) { Layer.Clear(_s.Fill, now); Publish(0f); return CxAbi.Continue; }
         Layer.Accumulate(_s.Fill, c->Dt, (c->Flags & CxWeatherAbi.SurfaceSnowing) != 0, c->Density, c->MeltPerSec,
                          (c->Flags & CxWeatherAbi.SurfaceSettled) != 0, Cx.GetFloat(_s.BuildSec));
         // a server that keeps the snow depth keeps the ground white while it says snow lies, snowing or not
