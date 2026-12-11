@@ -62,6 +62,7 @@ internal static unsafe class Plugin
         _s.Pass = DeclarePass(self);
         if (_s.Pass < 0) { Cx.Log($"cx.pass refused the layer ({_s.Pass}) -- not loaded"); return 1; }
         Coat.Init(_s.Wx, _s.Sn);
+        Icicles.Init(self, _s.Ps, _s.Wx, _s.Sn, _s.Wa);
         Cx.Command("snow", "Says how deep the snow you stand in lies, and what the server holds.", &OnStats);
         Cx.Command("snowcheck", "Runs the snow layer's own checks.", &OnCheck);
         Cx.Log("loaded");
@@ -109,7 +110,7 @@ internal static unsafe class Plugin
     }
 
     /// <summary>A NUL-terminated UTF-8 copy kept for the process: only for strings handed over at init.</summary>
-    private static byte* Utf8(string s)
+    internal static byte* Utf8(string s)
     {
         byte[] b = Encoding.UTF8.GetBytes(s + "\0");
         byte* p = (byte*)NativeMemory.Alloc((nuint)b.Length);
@@ -266,7 +267,7 @@ internal static unsafe class Plugin
         string server = slot <= 0 ? "server depth: off (local snow)"
             : $"server slot {slot} = {(_s.Wx->ScriptableInt(slot, &cm) != 0 ? $"{cm} cm" : "unresolved")}, drawn {_s.Fill.ServerM * 100f:F1} cm, "
               + $"{(Stopwatch.GetTimestamp() - _s.Fill.SnapTicks) / (float)Stopwatch.Frequency:F0} s since arrival";
-        return $"{layer}; {server}; {Strides()}; {Under(depth)}; {Coat.Stats()}";
+        return $"{layer}; {server}; {Strides()}; {Under(depth)}; {Coat.Stats()}; {Icicles.Stats()}";
     }
 
     /// <summary>The wading books: whether footfalls reach the plugin, join into strides and plough.</summary>
