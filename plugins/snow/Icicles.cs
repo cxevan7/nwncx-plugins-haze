@@ -38,6 +38,11 @@ internal static unsafe class Icicles
     internal const float TexelsPerM = Layer.GroundTexelsPerM;
     /// <summary>Least clearance (m) under a blocker for icicles to hang from it.</summary>
     internal const float MinClearM = 1.2f;
+    /// <summary>A face (m) that runs down through an edge texel from this far under its top to this far over the ground
+    /// beside it makes the edge a solid rim (a cliff, a rock, a pillar), not an overhang with air under it.</summary>
+    internal const float WallGapM = 0.3f;
+    /// <summary>Spacing (m) of the samples a steep face is marked by, under half a texel so a face leaves no gap.</summary>
+    internal const float WallStepM = 0.1f;
     /// <summary>Most clearance (m): past it the "blocker" is a tower top nobody sees icicles on.</summary>
     internal const float MaxClearM = 25f;
     /// <summary>What may stand over open ground (m) and still leave it open: the drawn ground and its humps.</summary>
@@ -123,7 +128,7 @@ internal static unsafe class Icicles
     /// <summary>What a raster in progress writes into: the walkers' callbacks read it.</summary>
     private sealed class BuildState
     {
-        public float[] Top = [], NegLow = [], High = [];
+        public float[] Top = [], NegLow = [], High = [], WallLo = [], WallHi = [];
         public byte[] Unused = [];
         public int W, H;
         public float Ox, Oy, Cell;
@@ -179,7 +184,8 @@ internal static unsafe class Icicles
         => g < target ? MathF.Min(target, g + dt / GrowSec) : MathF.Max(target, g - dt / MeltSec);
 
     /// <summary>Is texel (x, y) an edge toward (dx, dy): a blocker over it well clear of the ground, open sky beside it?</summary>
-    internal static bool IsEdge(float[] top, float[] low, float[] high, int w, int h, int x, int y, int dx, int dy)
+    internal static bool IsEdge(float[] top, float[] low, float[] high, int w, int h, int x, int y, int dx, int dy,
+                                float[]? wallLo = null, float[]? wallHi = null)
     {
         int ox = x + dx, oy = y + dy;
         if ((uint)ox >= (uint)w || (uint)oy >= (uint)h) return false;
@@ -190,7 +196,9 @@ internal static unsafe class Icicles
         if (!float.IsNegativeInfinity(low[c]) && tc - low[c] < MinClearM) return false;
         if (top[o] - ho > OpenM) return false;
         float clear = tc - ho;
-        return clear >= MinClearM && clear <= MaxClearM;
+        if (clear < MinClearM || clear > MaxClearM) return false;
+        // a face running down under the edge: solid rock or a wall flush with it, with no air for a drip to fall through
+        return wallLo == null || wallHi == null || !(wallLo[c] < tc - WallGapM && wallHi[c] > ho + WallGapM);
     }
 
     /// <summary>The height an edge texel's icicles hang from: its top, eased down by half a texel of the blocker's slope.</summary>
@@ -209,7 +217,8 @@ internal static unsafe class Icicles
     private static readonly (int Dx, int Dy)[] Sides = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
     /// <summary>Every run of edge texels into <paramref name="runs"/>; returns the edge texels found.</summary>
-    internal static int Scan(float[] top, float[] low, float[] high, int w, int h, List<EdgeRun> runs)
+    internal static int Scan(float[] top, float[] low, float[] high, int w, int h, List<EdgeRun> runs,
+                             float[]? wallLo = null, float[]? wallHi = null)
     {
         int edges = 0;
         foreach ((int dx, int dy) in Sides)
@@ -224,7 +233,7 @@ internal static unsafe class Icicles
                 for (int k = 0; k <= span; k++)
                 {
                     int x = alongY ? line : k, y = alongY ? k : line;
-                    bool edge = k < span && IsEdge(top, low, high, w, h, x, y, dx, dy);
+                    bool edge = k < span && IsEdge(top, low, high, w, h, x, y, dx, dy, wallLo, wallHi);
                     float z = edge ? EdgeZ(top, w, h, x, y, dx, dy) : 0f;
                     if (edge) edges++;
                     if (start >= 0 && (!edge || MathF.Abs(z - prev) > StepM))
@@ -461,6 +470,9 @@ internal static unsafe class Icicles
         BuildState b = _b;
         b.W = w; b.H = h; b.Ox = cx0 * cell; b.Oy = cy0 * cell; b.Cell = cell;
         b.Top = new float[w * h]; b.NegLow = new float[w * h]; b.High = new float[w * h]; b.Unused = new byte[w * h];
+        b.WallLo = new float[w * h]; b.WallHi = new float[w * h];
+        Array.Fill(b.WallLo, float.PositiveInfinity);
+        Array.Fill(b.WallHi, float.NegativeInfinity);
         Array.Fill(b.Top, float.NegativeInfinity);
         Array.Fill(b.NegLow, float.NegativeInfinity);
         Array.Fill(b.High, float.NegativeInfinity);
@@ -469,7 +481,7 @@ internal static unsafe class Icicles
         var low = b.NegLow;
         for (int i = 0; i < low.Length; i++) low[i] = -low[i];
         var runs = new List<EdgeRun>();
-        s.Edges = Scan(b.Top, low, b.High, w, h, runs);
+        s.Edges = Scan(b.Top, low, b.High, w, h, runs, b.WallLo, b.WallHi);
         s.Straight = s.Ragged = 0;
         foreach (EdgeRun r in runs) { if (r.Straight) s.Straight++; else s.Ragged++; }
         var sites = new IcicleSite[MaxIcicles];
@@ -487,7 +499,7 @@ internal static unsafe class Icicles
         s.Sites = new IcicleSite[rows * Columns];
         Array.Copy(sites, s.Sites, count);
         s.Count = count;
-        b.Top = b.NegLow = b.High = []; b.Unused = [];
+        b.Top = b.NegLow = b.High = b.WallLo = b.WallHi = []; b.Unused = [];
         Cx.Log($"icicles: {count} along {s.Straight} straight and {s.Ragged} ragged edge run(s) ({s.Edges} edge texels, {s.ByWater} near water) over a {w}x{h} map "
              + $"in {(Stopwatch.GetTimestamp() - t0) * 1000 / Stopwatch.Frequency} ms");
     }
@@ -514,9 +526,28 @@ internal static unsafe class Icicles
         tri[0] = new Vector3(t->Ax, t->Ay, t->Az); tri[1] = new Vector3(t->Bx, t->By, t->Bz); tri[2] = new Vector3(t->Cx, t->Cy, t->Cz);
         Vector3 nrm = Vector3.Cross(tri[1] - tri[0], tri[2] - tri[0]);
         float len = nrm.Length();
-        if (len < 1e-8f || MathF.Abs(nrm.Z) < 0.2f * len) return;
+        if (len < 1e-8f) return;
+        if (MathF.Abs(nrm.Z) < 0.2f * len) { MarkWall(b.WallLo, b.WallHi, b.W, b.H, b.Ox, b.Oy, tri[0], tri[1], tri[2]); return; }
         var all = new Vector4(b.Ox, b.Oy, b.Ox + b.W / TexelsPerM, b.Oy + b.H / TexelsPerM);
         Layer.Raster(b.Top, b.Unused, b.W, b.H, b.Ox, b.Oy, TexelsPerM, tri, false, all);
+    }
+
+    /// <summary>Mark steep face a-b-c into each texel it passes through, as the lowest and highest height it reaches
+    /// there: samples a <see cref="WallStepM"/> apart over the triangle.</summary>
+    internal static void MarkWall(float[] lo, float[] hi, int w, int h, float ox, float oy, Vector3 a, Vector3 b, Vector3 c)
+    {
+        int n = Math.Clamp((int)MathF.Ceiling(MathF.Max(Vector3.Distance(a, b), MathF.Max(Vector3.Distance(b, c), Vector3.Distance(c, a))) / WallStepM), 1, 4096);
+        for (int i = 0; i <= n; i++)
+        for (int j = 0; i + j <= n; j++)
+        {
+            float u = i / (float)n, v = j / (float)n;
+            Vector3 p = a + (b - a) * u + (c - a) * v;
+            int tx = (int)MathF.Floor((p.X - ox) * TexelsPerM), ty = (int)MathF.Floor((p.Y - oy) * TexelsPerM);
+            if ((uint)tx >= (uint)w || (uint)ty >= (uint)h) continue;
+            int at = At(tx, ty, w);
+            lo[at] = MathF.Min(lo[at], p.Z);
+            hi[at] = MathF.Max(hi[at], p.Z);
+        }
     }
 
     /// <summary>cx.pass record at after.transparent: grow or melt, then draw the buckets in range of the focus, a row of

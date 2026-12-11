@@ -237,6 +237,31 @@ internal static unsafe partial class Checks
             $"a bridge deck over a road has straight runs down both sides ({deck.Count})");
         Expect(tree.Count > 0 && !tree.Exists(r => r.Straight), $"a lumpy canopy's edge is ragged, never an eave ({tree.Count})");
         Expect(edges >= 60, $"every roof edge texel counts ({edges})");
+        // a cliff rim: the same block, but a steep face runs down its edge texels -- solid rock, no icicles; a roof whose
+        // wall stands a texel in from its eave keeps them
+        var lo = new float[W * H];
+        var hi = new float[W * H];
+        Array.Fill(lo, float.PositiveInfinity);
+        Array.Fill(hi, float.NegativeInfinity);
+        for (int x = 8; x <= 27; x++)
+        {
+            int rim = Texel(x, 17), inside = Texel(x, 16);
+            lo[rim] = 0f; hi[rim] = 2.9f;
+            if (x == 8) { lo[inside] = 0f; hi[inside] = 2.9f; }
+        }
+        var walled = new List<EdgeRun>();
+        Icicles.Scan(top, low, high, W, H, walled, lo, hi);
+        Expect(!walled.Exists(r => In(r, 8, 27, 8, 17) && r.Dy == 1) && walled.Exists(r => In(r, 8, 27, 8, 17) && r.Dy == -1),
+            "a rim with a face running down it is solid rock and hangs none; the other eaves still do");
+        var flo = new float[3 * 3];
+        var fhi = new float[3 * 3];
+        Array.Fill(flo, float.PositiveInfinity);
+        Array.Fill(fhi, float.NegativeInfinity);
+        float tm = 1f / Icicles.TexelsPerM;
+        Icicles.MarkWall(flo, fhi, 3, 3, 0f, 0f, new Vector3(0.01f, 1.5f * tm, 0f), new Vector3(3f * tm - 0.01f, 1.5f * tm, 0f), new Vector3(0.01f, 1.5f * tm, 3f));
+        Expect(flo[Texel(0, 1, 3)] < 0.05f && fhi[Texel(0, 1, 3)] > 2.9f && fhi[Texel(2, 1, 3)] > 0f && float.IsNegativeInfinity(fhi[Texel(1, 0, 3)]),
+            $"a steep face marks each texel it crosses with the heights it spans there, and no other ({fhi[Texel(0, 1, 3)]:F2})");
+
         // a roof sloping down to its eave hangs from the eave, not from the slope half a texel in
         var slope = new float[] { 4f, 3.6f, 0f };
         Expect(MathF.Abs(Icicles.EdgeZ(slope, 3, 1, 1, 0, 1, 0) - (3.6f - 0.2f - Icicles.LipM)) < 1e-4f, "an eave on a slope hangs from its lip");

@@ -36,7 +36,8 @@ setting changes (and then holds still for half a second), the plugin rasters the
 walkmesh face over each texel (cx.snow `walk_faces`) and the top of the drawn tiles that are not walls (`tile_tris`).
 A texel is an edge toward a neighbour when something stands at least 1.2 m (at most 25 m) over that neighbour's ground,
 at least 1.2 m clear of the texel's own lowest face (so a cliff top or a deck walked on is ground, not a blocker), and
-the neighbour has nothing more than 0.6 m over its ground (open sky). Edge texels in a line, stepping no more than
+the neighbour has nothing more than 0.6 m over its ground (open sky). A steep face (a cliff, a rock's side, a wall flush with the edge) running down through the edge texel from
+30 cm under its top to 30 cm over the ground beside it makes it a solid rim with no air under it, and it hangs none. Edge texels in a line, stepping no more than
 30 cm, make a run; a run 2 m or longer with less than 12 cm of second difference is an eave, a deck side or a ledge,
 anything else a ragged edge (a canopy). Eaves get clusters of icicles of mixed length at the density setting; one in
 five ragged runs gets a single short one. Near water (cx.water v2 `surface_cover`, measured by a chamfer distance map)
