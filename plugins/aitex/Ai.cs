@@ -72,7 +72,7 @@ internal static class Ai
         { return Refuse("cxai.dll is not beside the plugin"); }
         if (e != 0) return Refuse(OpenWhy(e, ModelFiles[want]), model: e == 7);
         _up.State = Up;
-        Cx.Log($"the AI upscale is up ({ModelNames[want]} on DirectML)");
+        Cx.Log($"the AI upscale is up ({ModelNames[want]} on DirectML) -- {Runtime()}");
         return true;
     }
 
@@ -255,7 +255,7 @@ internal static class Ai
         { _nrm.Why = "cxai.dll is not beside the plugin"; return NormalsSaid(); }
         if (e != 0) { _nrm.Why = OpenWhy(e, NormalModelFile); return NormalsSaid(); }
         _nrm.State = Up;
-        Cx.Log("the AI normal maps are up (DeepBump on DirectML)");
+        Cx.Log($"the AI normal maps are up (DeepBump on DirectML) -- {Runtime()}");
         return true;
     }
 
@@ -265,12 +265,18 @@ internal static class Ai
         return false;
     }
 
+    /// <summary>The modules the runtime runs on, by where they were loaded from.</summary>
+    private static string Runtime()
+        => $"DirectML.dll {Native.Where("DirectML.dll")}, MSVCP140.dll {Native.Where("MSVCP140.dll")}";
+
     /// <summary>cxai_open's stage code in words.</summary>
     private static string OpenWhy(int e, string file) => e switch
     {
         1 => "onnxruntime.dll is not beside the plugin",
         6 => "DirectML found no Direct3D 12 GPU",
         7 => $"the runtime refused {file}",
+        10 => "DirectML.dll beside the plugin would not load",
+        11 => $"another DirectML.dll is already loaded ({Native.Where("DirectML.dll")}), and the runtime needs its own",
         _ => $"the runtime would not start (stage {e})",
     };
 }

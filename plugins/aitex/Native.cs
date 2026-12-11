@@ -11,6 +11,8 @@ namespace CX.Plugins.Aitex;
 internal static unsafe class Native
 {
     private const string HelperFile = "cxai.dll";
+    /// <summary>The longest module path <see cref="Where"/> reads.</summary>
+    private const int WherePath = 1024;
     /// <summary>GetModuleHandleExW: the address names the module, and its reference count is left alone.</summary>
     private const uint FromAddress = 0x4, UnchangedRefcount = 0x2;
     private const int MaxPath = 32768;
@@ -59,13 +61,14 @@ internal static unsafe class Native
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { return ""; }
     }
 
-    /// <summary>cxai.dll's three exports, bound once.</summary>
+    /// <summary>cxai.dll's exports, bound once; Where is optional (an older helper lacks it).</summary>
     private sealed class HelperState
     {
         public bool Tried;
         public delegate* unmanaged[Cdecl]<int, char*, char*, int> Open;
         public delegate* unmanaged[Cdecl]<int, void> Close;
         public delegate* unmanaged[Cdecl]<int, float*, int, int, int, float*, int, int> Run;
+        public delegate* unmanaged[Cdecl]<char*, char*, int, int> Where;
     }
 
     private static readonly HelperState _h = new();
@@ -84,6 +87,7 @@ internal static unsafe class Native
             _h.Open = (delegate* unmanaged[Cdecl]<int, char*, char*, int>)open;
             _h.Close = (delegate* unmanaged[Cdecl]<int, void>)close;
             _h.Run = (delegate* unmanaged[Cdecl]<int, float*, int, int, int, float*, int, int>)run;
+            if (NativeLibrary.TryGetExport(lib, "cxai_where", out nint where)) _h.Where = (delegate* unmanaged[Cdecl]<char*, char*, int, int>)where;
             return true;
         }
     }
@@ -95,6 +99,16 @@ internal static unsafe class Native
         if (!Bound()) throw new DllNotFoundException(HelperFile);
         fixed (char* d = dir)
         fixed (char* m = model) return _h.Open(slot, d, m);
+    }
+
+    /// <summary>Where module <paramref name="name"/> was loaded from, or "not loaded" / "unknown".</summary>
+    internal static string Where(string name)
+    {
+        if (!Bound() || _h.Where == null) return "unknown";
+        char* buf = stackalloc char[WherePath];
+        int n;
+        fixed (char* m = name) n = _h.Where(m, buf, WherePath);
+        return n > 0 ? new string(buf, 0, n) : "not loaded";
     }
 
     internal static void Close(int slot)

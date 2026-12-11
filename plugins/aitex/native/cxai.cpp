@@ -27,7 +27,8 @@ extern "C" {
 
 // Open <model> in <slot> with onnxruntime.dll from <dir>: 0 when the DirectML session is up.
 // 1 no onnxruntime.dll, 2 no OrtGetApiBase, 3 the API version is too old, 4 env, 5 options,
-// 6 no DirectML provider (no D3D12 GPU), 7 the session refused the model, 8 memory info, 9 a bad slot.
+// 6 no DirectML provider (no D3D12 GPU), 7 the session refused the model, 8 memory info, 9 a bad slot,
+// 10 our DirectML.dll did not load, 11 a foreign DirectML.dll is already loaded.
 static int Open(int slot, const wchar_t* dir, const wchar_t* model);
 
 CXAI_EXPORT int cxai_open(int slot, const wchar_t* dir, const wchar_t* model)
@@ -39,16 +40,40 @@ CXAI_EXPORT int cxai_open(int slot, const wchar_t* dir, const wchar_t* model)
     return rc;
 }
 
+// <dir>\<file> into <path> (MAX_PATH * 2 wide chars).
+static void Beside(wchar_t* path, const wchar_t* dir, const wchar_t* file)
+{
+    wcsncpy(path, dir, MAX_PATH);
+    path[MAX_PATH] = 0;
+    wcscat(path, L"\\");
+    wcscat(path, file);
+}
+
+// DirectML.dll from <dir> loaded ahead of the runtime, so its delay-load binds to it: 0, else 10 (not there or it would
+// not load) or 11 (another DirectML.dll is already in the process).
+static int PinDirectML(const wchar_t* dir)
+{
+    wchar_t ours[MAX_PATH * 2], loaded[MAX_PATH * 2];
+    Beside(ours, dir, L"DirectML.dll");
+    if (HMODULE have = GetModuleHandleW(L"DirectML.dll"))
+    {
+        DWORD n = GetModuleFileNameW(have, loaded, MAX_PATH * 2);
+        return n > 0 && n < MAX_PATH * 2 && _wcsicmp(loaded, ours) == 0 ? 0 : 11;
+    }
+    return LoadLibraryExW(ours, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH) ? 0 : 10;
+}
+
 // cxai_open's body; the caller holds s_run.
 static int Open(int slot, const wchar_t* dir, const wchar_t* model)
 {
     if (s_session[slot]) return 0;
     if (!s_api)
     {
+        // onnxruntime.dll delay-loads DirectML.dll by name, which the search order finds in System32 (an older, mismatched
+        // copy) before this folder: ours goes in first, and a foreign one already in the process keeps the AI off
+        if (int rc = PinDirectML(dir)) return rc;
         wchar_t path[MAX_PATH * 2];
-        wcsncpy(path, dir, MAX_PATH);
-        path[MAX_PATH] = 0;
-        wcscat(path, L"\\onnxruntime.dll");
+        Beside(path, dir, L"onnxruntime.dll");
         HMODULE lib = LoadLibraryExW(path, nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
         if (!lib) return 1;
         auto base = (const OrtApiBase*(ORT_API_CALL*)())GetProcAddress(lib, "OrtGetApiBase");
@@ -122,6 +147,20 @@ CXAI_EXPORT int cxai_run(int slot, const float* in, int c, int w, int h, float* 
     if (x) s_api->ReleaseValue(x);
     ReleaseSRWLockExclusive(&s_run);
     return rc;
+}
+
+
+// Where <name> (a module already in the process) was loaded from, into <out> (<cap> wide chars): its length, 0 when it is
+// not loaded.
+CXAI_EXPORT int cxai_where(const wchar_t* name, wchar_t* out, int cap)
+{
+    if (!name || !out || cap < 1) return 0;
+    out[0] = 0;
+    HMODULE m = GetModuleHandleW(name);
+    if (!m) return 0;
+    DWORD n = GetModuleFileNameW(m, out, (DWORD)cap);
+    if (n == 0 || n >= (DWORD)cap) { out[0] = 0; return 0; }
+    return (int)n;
 }
 
 }
