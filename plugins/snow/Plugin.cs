@@ -64,6 +64,7 @@ internal static unsafe class Plugin
         Coat.Init(_s.Wx, _s.Sn);
         Icicles.Init(self, _s.Ps, _s.Wx, _s.Sn, _s.Wa);
         Cx.Command("snow", "Says how deep the snow you stand in lies, and what the server holds.", &OnStats);
+        Cx.Command("icicles", "Lists the icicles nearest you and what each hangs from.", &OnIcicles);
         Cx.Command("snowcheck", "Runs the snow layer's own checks.", &OnCheck);
         Cx.Log("loaded");
         return 0;
@@ -253,6 +254,15 @@ internal static unsafe class Plugin
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnStats(void* user, byte* args, byte* reply, int cap) => Cx.Reply(reply, cap, Stats());
+
+    /// <summary>/icicles: said and logged, so cx.log keeps it.</summary>
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnIcicles(void* user, byte* args, byte* reply, int cap)
+    {
+        string say = Icicles.Nearest(4);
+        Cx.Log(say);
+        Cx.Reply(reply, cap, say);
+    }
 
     /// <summary>The layer, its ground map, and what the server holds: its slot, the raw value there and the depth drawn
     /// from it, so a stale value shows.</summary>

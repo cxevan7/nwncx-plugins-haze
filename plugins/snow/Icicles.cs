@@ -43,6 +43,10 @@ internal static unsafe class Icicles
     internal const float WallGapM = 0.3f;
     /// <summary>Spacing (m) of the samples a steep face is marked by, under half a texel so a face leaves no gap.</summary>
     internal const float WallStepM = 0.1f;
+    /// <summary>A face steeper than this (its normal's up share under it, 60 degrees) counts as a face a rim stands on.</summary>
+    internal const float WallUpMax = 0.5f;
+    /// <summary>Seconds after a build in which the growth takes the target outright.</summary>
+    internal const float FreshSec = 60f;
     /// <summary>Most clearance (m): past it the "blocker" is a tower top nobody sees icicles on.</summary>
     internal const float MaxClearM = 25f;
     /// <summary>What may stand over open ground (m) and still leave it open: the drawn ground and its humps.</summary>
@@ -111,6 +115,13 @@ internal static unsafe class Icicles
         public BuildKey Built, Pending;
         public long PendingAt;
         public bool Fresh;
+        /// <summary>Until when a fresh build keeps taking the snow's target outright: the server's depth lands a few
+        /// seconds after the area does.</summary>
+        public long FreshUntil;
+        /// <summary>What each sorted site was hung from, for /icicles: the edge texel's top and the ground beside it, the
+        /// steep face's span through the texel (+inf..-inf = none) and whether its run is an eave.</summary>
+        public Vector4[] Probe = [];
+        public bool[] ProbeStraight = [];
         /// <summary>How grown they are, 0..1, and how fast they drip (1 while melting).</summary>
         public float Grow, Melt;
         public long LastTicks, T0;
@@ -494,6 +505,20 @@ internal static unsafe class Icicles
         s.BucketStart = new int[s.BucketsW * s.BucketsH + 1];
         s.OriginX = b.Ox; s.OriginY = b.Oy;
         Bucket(sites, count, b.Ox, b.Oy, s.BucketsW, s.BucketsH, s.BucketStart);
+        s.Probe = new Vector4[count];
+        s.ProbeStraight = new bool[count];
+        for (int i = 0; i < count; i++)
+        {
+            IcicleSite t = sites[i];
+            // the edge texel sits half a texel in from the root, against its open side
+            int tx = (int)MathF.Floor((t.Root.X - t.Out.X * 0.5f / TexelsPerM - b.Ox) * TexelsPerM);
+            int ty = (int)MathF.Floor((t.Root.Y - t.Out.Y * 0.5f / TexelsPerM - b.Oy) * TexelsPerM);
+            int ox = tx + (int)t.Out.X, oy = ty + (int)t.Out.Y;
+            bool inC = (uint)tx < (uint)w && (uint)ty < (uint)h, inO = (uint)ox < (uint)w && (uint)oy < (uint)h;
+            s.Probe[i] = new Vector4(inC ? b.Top[At(tx, ty, w)] : float.NaN, inO ? b.High[At(ox, oy, w)] : float.NaN,
+                                     inC ? b.WallLo[At(tx, ty, w)] : float.NaN, inC ? b.WallHi[At(tx, ty, w)] : float.NaN);
+            s.ProbeStraight[i] = t.Glaze > 0f;
+        }
         // the image holds whole rows of Columns sites
         int rows = Math.Max(1, (count + Columns - 1) / Columns);
         s.Sites = new IcicleSite[rows * Columns];
@@ -527,7 +552,9 @@ internal static unsafe class Icicles
         Vector3 nrm = Vector3.Cross(tri[1] - tri[0], tri[2] - tri[0]);
         float len = nrm.Length();
         if (len < 1e-8f) return;
-        if (MathF.Abs(nrm.Z) < 0.2f * len) { MarkWall(b.WallLo, b.WallHi, b.W, b.H, b.Ox, b.Oy, tri[0], tri[1], tri[2]); return; }
+        // a cliff's 60-80 degree face is a face its rim stands on, though the top raster still takes it
+        if (MathF.Abs(nrm.Z) < WallUpMax * len) MarkWall(b.WallLo, b.WallHi, b.W, b.H, b.Ox, b.Oy, tri[0], tri[1], tri[2]);
+        if (MathF.Abs(nrm.Z) < 0.2f * len) return;
         var all = new Vector4(b.Ox, b.Oy, b.Ox + b.W / TexelsPerM, b.Oy + b.H / TexelsPerM);
         Layer.Raster(b.Top, b.Unused, b.W, b.H, b.Ox, b.Oy, TexelsPerM, tri, false, all);
     }
@@ -566,7 +593,8 @@ internal static unsafe class Icicles
         bool interior = (w.Flags & CxWeatherAbi.Interior) != 0;
         float target = Target(w.Snow, s.Sn->Depth(), interior);
         // an area entered with snow lying has its icicles already
-        if (s.Fresh) { s.Grow = target; s.Fresh = false; }
+        if (s.Fresh) { s.Fresh = false; s.FreshUntil = now + (long)(FreshSec * Stopwatch.Frequency); s.Grow = 0f; }
+        if (now < s.FreshUntil) s.Grow = MathF.Max(s.Grow, target);
         float before = s.Grow;
         s.Grow = Grow(s.Grow, target, dt);
         s.Melt = Math.Clamp(s.Melt + (s.Grow < before ? dt : -dt) * 0.1f, 0f, 1f);
@@ -590,6 +618,29 @@ internal static unsafe class Icicles
             ps->Set(rec, UDraw, first, s.Grow, maxLen, RangeM);
             if (ps->Draw(rec, (end - first) * Vertices) < 0) return;
         }
+    }
+
+    /// <summary>/icicles: the icicles nearest the focus and what each hangs from.</summary>
+    internal static string Nearest(int most)
+    {
+        IcicleState s = _s;
+        if (s.Count == 0) return Stats();
+        Vector2 f;
+        s.Sn->Focus((float*)&f);
+        var order = new List<(float D, int I)>(s.Count);
+        for (int i = 0; i < s.Count; i++) order.Add((Vector2.Distance(f, new Vector2(s.Sites[i].Root.X, s.Sites[i].Root.Y)), i));
+        order.Sort((a, b) => a.D.CompareTo(b.D));
+        var sb = new StringBuilder($"icicles near ({f.X:F1}, {f.Y:F1}), grown {s.Grow * 100f:F0}%:");
+        for (int k = 0; k < Math.Min(most, order.Count); k++)
+        {
+            (float d, int i) = order[k];
+            IcicleSite t = s.Sites[i];
+            Vector4 p = i < s.Probe.Length ? s.Probe[i] : new Vector4(float.NaN);
+            string face = float.IsPositiveInfinity(p.Z) ? "no face" : $"face {p.Z:F2}..{p.W:F2}";
+            sb.Append($" | {d:F1} m at ({t.Root.X:F2}, {t.Root.Y:F2}, {t.Root.Z:F2}) out ({t.Out.X:F0},{t.Out.Y:F0}), {(s.ProbeStraight[i] ? "eave" : "ragged")}, "
+                      + $"top {p.X:F2} over ground {p.Y:F2}, {face}, wet {t.Wet:F2}, milky {t.Milky:F2}");
+        }
+        return sb.ToString();
     }
 
     /// <summary>/snow's icicle line.</summary>
