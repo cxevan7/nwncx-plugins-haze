@@ -244,6 +244,16 @@ internal static unsafe partial class Checks
         var shore = new List<EdgeRun>();
         Icicles.Scan(top, low, high, W, H, shore, water: wetMask);
         Expect(!shore.Exists(r => In(r, 8, 27, 8, 17)), "a water surface's edge is a shore and hangs no icicles");
+        // a steep rock face seen from above steps up a texel at a time; none of its steps is a lip
+        var face = new float[] { 2.4f, 1.6f, 0.8f, float.NegativeInfinity };
+        var faceGround = new float[] { float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity, 0f };
+        var faceNone = new float[] { float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity, float.NegativeInfinity };
+        var faceRuns = new List<EdgeRun>();
+        Icicles.Scan(face, faceNone, faceGround, 4, 1, faceRuns, flat: [0, 0, 0, 0]);
+        var crownRuns = new List<EdgeRun>();
+        Icicles.Scan(face, faceNone, faceGround, 4, 1, crownRuns, flat: [1, 1, 1, 0]);
+        Expect(faceRuns.Count == 0 && crownRuns.Count == 1, $"a steep face hangs no icicles; a flat crown's lip does ({faceRuns.Count}, {crownRuns.Count})");
+
         // the walked-on rise: ground inland, a ledge that drips on a bank; and an edge 0.6 m over the ground beside it counts
         var bank = new bool[W * H];
         for (int y = 2; y <= 9; y++)

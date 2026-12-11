@@ -41,6 +41,9 @@ internal static unsafe class Icicles
     /// <summary>Least drop (m) from an edge to the ground beside it for icicles to hang there: a low ledge over water
     /// counts.</summary>
     internal const float MinDropM = 0.6f;
+    /// <summary>The least up share of the normal (45 degrees) of the top an icicle hangs from: a roof, a ledge, a rock's
+    /// crown; a steep face only seen from above is not a lip.</summary>
+    internal const float FlatUpMin = 0.7f;
     /// <summary>Seconds after a build in which the growth takes the target outright.</summary>
     internal const float FreshSec = 60f;
     /// <summary>Most clearance (m): past it the "blocker" is a tower top nobody sees icicles on.</summary>
@@ -137,6 +140,8 @@ internal static unsafe class Icicles
     {
         public float[] Top = [], NegLow = [], High = [];
         public byte[] Unused = [];
+        /// <summary>1 where the highest drawn top is near flat (<see cref="FlatUpMin"/>).</summary>
+        public byte[] Flat = [];
         public int W, H;
         public float Ox, Oy, Cell;
     }
@@ -192,13 +197,15 @@ internal static unsafe class Icicles
 
     /// <summary>Is texel (x, y) an edge toward (dx, dy): a blocker over it well clear of the ground, open sky beside it?</summary>
     internal static bool IsEdge(float[] top, float[] low, float[] high, int w, int h, int x, int y, int dx, int dy,
-                                bool[]? water = null, bool[]? bank = null)
+                                bool[]? water = null, bool[]? bank = null, byte[]? flat = null)
     {
         int ox = x + dx, oy = y + dy;
         if ((uint)ox >= (uint)w || (uint)oy >= (uint)h) return false;
         int c = At(x, y, w), o = At(ox, oy, w);
         // a water surface's edge is a shore, not an eave: nothing hangs off it
         if (water != null && water[c]) return false;
+        // icicles hang from a lip: the top here must be near flat, not a steep face stepping up a rock
+        if (flat != null && flat[c] == 0) return false;
         float tc = top[c], ho = high[o];
         if (float.IsNegativeInfinity(tc) || float.IsNegativeInfinity(ho)) return false;
         // a cliff top or a deck walked on is ground, not a blocker: something must stand clear over the lowest face
@@ -226,7 +233,7 @@ internal static unsafe class Icicles
 
     /// <summary>Every run of edge texels into <paramref name="runs"/>; returns the edge texels found.</summary>
     internal static int Scan(float[] top, float[] low, float[] high, int w, int h, List<EdgeRun> runs,
-                             bool[]? water = null, bool[]? bank = null)
+                             bool[]? water = null, bool[]? bank = null, byte[]? flat = null)
     {
         int edges = 0;
         foreach ((int dx, int dy) in Sides)
@@ -241,7 +248,7 @@ internal static unsafe class Icicles
                 for (int k = 0; k <= span; k++)
                 {
                     int x = alongY ? line : k, y = alongY ? k : line;
-                    bool edge = k < span && IsEdge(top, low, high, w, h, x, y, dx, dy, water, bank);
+                    bool edge = k < span && IsEdge(top, low, high, w, h, x, y, dx, dy, water, bank, flat);
                     float z = edge ? EdgeZ(top, w, h, x, y, dx, dy) : 0f;
                     if (edge) edges++;
                     if (start >= 0 && (!edge || MathF.Abs(z - prev) > StepM))
@@ -493,7 +500,7 @@ internal static unsafe class Icicles
         int w = (int)((cx1 - cx0 + 1) * cell * TexelsPerM), h = (int)((cy1 - cy0 + 1) * cell * TexelsPerM);
         BuildState b = _b;
         b.W = w; b.H = h; b.Ox = cx0 * cell; b.Oy = cy0 * cell; b.Cell = cell;
-        b.Top = new float[w * h]; b.NegLow = new float[w * h]; b.High = new float[w * h]; b.Unused = new byte[w * h];
+        b.Top = new float[w * h]; b.NegLow = new float[w * h]; b.High = new float[w * h]; b.Unused = new byte[w * h]; b.Flat = new byte[w * h];
         Array.Fill(b.Top, float.NegativeInfinity);
         Array.Fill(b.NegLow, float.NegativeInfinity);
         Array.Fill(b.High, float.NegativeInfinity);
@@ -504,7 +511,7 @@ internal static unsafe class Icicles
         var runs = new List<EdgeRun>();
         WaterNear? near = Water(s.Wa);
         s.Edges = Scan(b.Top, low, b.High, w, h, runs, WaterMask(near, w, h, b.Ox, b.Oy, WaterEdgeM),
-                       WaterMask(near, w, h, b.Ox, b.Oy, WaterNearM));
+                       WaterMask(near, w, h, b.Ox, b.Oy, WaterNearM), b.Flat);
         s.Straight = s.Ragged = 0;
         foreach (EdgeRun r in runs) { if (r.Straight) s.Straight++; else s.Ragged++; }
         var sites = new IcicleSite[MaxIcicles];
@@ -536,7 +543,7 @@ internal static unsafe class Icicles
         s.Sites = new IcicleSite[rows * Columns];
         Array.Copy(sites, s.Sites, count);
         s.Count = count;
-        b.Top = b.NegLow = b.High = []; b.Unused = [];
+        b.Top = b.NegLow = b.High = []; b.Unused = b.Flat = [];
         Cx.Log($"icicles: {count} along {s.Straight} straight and {s.Ragged} ragged edge run(s) ({s.Edges} edge texels, {s.ByWater} near water) over a {w}x{h} map "
              + $"in {(Stopwatch.GetTimestamp() - t0) * 1000 / Stopwatch.Frequency} ms");
     }
@@ -565,7 +572,7 @@ internal static unsafe class Icicles
         float len = nrm.Length();
         if (len < 1e-8f || MathF.Abs(nrm.Z) < 0.2f * len) return;
         var all = new Vector4(b.Ox, b.Oy, b.Ox + b.W / TexelsPerM, b.Oy + b.H / TexelsPerM);
-        Layer.Raster(b.Top, b.Unused, b.W, b.H, b.Ox, b.Oy, TexelsPerM, tri, false, all);
+        Layer.Raster(b.Top, b.Flat, b.W, b.H, b.Ox, b.Oy, TexelsPerM, tri, MathF.Abs(nrm.Z) >= FlatUpMin * len, all);
     }
 
     /// <summary>cx.pass record at after.transparent: grow or melt, then draw the buckets in range of the focus, a row of
