@@ -38,6 +38,9 @@ internal static unsafe class Checks
         Furrow();
         Stages();
         Drowned();
+        IcicleEdges();
+        IcicleGrowth();
+        IcicleWater();
         return _c.Failed.Count == 0 ? $"snowcheck: passed ({_c.Passed} checks)"
             : $"snowcheck: FAILED {_c.Failed.Count} of {_c.Passed + _c.Failed.Count}: {string.Join("; ", _c.Failed)}";
     }
@@ -179,6 +182,11 @@ internal static unsafe class Checks
         Expect(vs.Contains("uniform vec4 uSnowGrid;", StringComparison.Ordinal) && vs.Contains("uniform sampler2D uSnowGround;", StringComparison.Ordinal)
                && fs.Contains("uniform vec4 uSnowDepthP;", StringComparison.Ordinal) && !vs.Contains("layout(binding", StringComparison.Ordinal),
             "the stages declare the rings' uniforms and the ground map's sampler, with no unit of their own");
+        string ivs = Glsl.Stage("icicle_vs.glsl"), ifs = Glsl.Stage("icicle_fs.glsl");
+        Expect(ivs.Length > 0 && ifs.Length > 0 && !ivs.Contains("#include \"icicle_", StringComparison.Ordinal)
+               && !ifs.Contains("#include \"icicle_", StringComparison.Ordinal) && ivs.Contains("uniform sampler2D uIcicleSites;", StringComparison.Ordinal)
+               && ifs.Contains("uniform sampler2D uFbColor;", StringComparison.Ordinal) && ifs.Contains("uniform sampler2D uFbDepth;", StringComparison.Ordinal),
+            "the icicle stages load, their icicle_* includes spliced, reading the site image and the scene copy");
     }
     /// <summary>A 4 m water map at z 1 over ground: a stream bed at 0.5 and a bank at 1.05 lose their snow, a bank at
     /// 1.5 and a bridge deck at 4 keep theirs, and ground off the map keeps its own.</summary>
@@ -195,5 +203,107 @@ internal static unsafe class Checks
         int taken = Ground.Drown(walk, snow, W, 1, 0f, 0f, 1.2f, z, key, 8, 0f, 0f, 2f);
         Expect(taken == 3 && snow[0] == 0 && snow[1] == 0 && snow[2] == 1 && snow[3] == 1 && snow[4] == 0 && snow[5] == 1,
             $"snow leaves the water's bed and waterline only ({taken} taken; {string.Join(",", snow)})");
+    }
+
+    /// <summary>A synthetic 10 m square over flat ground at 0: a flat roof at 3 m (walkmesh under it at 0), a walked-on
+    /// rise at 3 m, a bridge deck at 3 m over a road at 0, and a lumpy tree canopy at about 5 m. The roof's four sides
+    /// and the bridge's two are straight runs; the rise has none; the canopy's are all ragged.</summary>
+    private static void IcicleEdges()
+    {
+        const int W = Side, H = Side;
+        var top = new float[W * H];
+        var low = new float[W * H];
+        var high = new float[W * H];
+        for (int y = 0; y < H; y++)
+        for (int x = 0; x < W; x++)
+        {
+            int i = Texel(x, y);
+            if (x is >= 8 and <= 27 && y is >= 8 and <= 17) top[i] = 3f;
+            if (x is >= 30 and <= 37 && y is >= 2 and <= 9) top[i] = low[i] = high[i] = 3f;
+            if (x is >= 30 and <= 37 && y is >= 20 and <= 37) { top[i] = 3.2f; high[i] = 3f; }
+            if (Math.Abs(x - 16) + Math.Abs(y - 30) <= 5) top[i] = 5f + 0.4f * Icicles.Hash(x, y, 3);
+        }
+        var runs = new List<EdgeRun>();
+        int edges = Icicles.Scan(top, low, high, W, H, runs);
+        static bool In(EdgeRun r, int x0, int x1, int y0, int y1) => r.X >= x0 && r.X <= x1 && r.Y >= y0 && r.Y <= y1;
+        List<EdgeRun> roof = runs.FindAll(r => In(r, 8, 27, 8, 17)), rise = runs.FindAll(r => In(r, 30, 37, 2, 9));
+        List<EdgeRun> deck = runs.FindAll(r => In(r, 30, 37, 20, 37)), tree = runs.FindAll(r => In(r, 10, 22, 24, 36));
+        roof.Sort((a, b) => a.Length.CompareTo(b.Length));
+        Expect(roof.Count == 4 && roof.TrueForAll(r => r.Straight) && roof[0].Length == 10 && roof[1].Length == 10 && roof[2].Length == 20 && roof[3].Length == 20,
+            $"a roof's four eaves are four straight runs of its sides ({roof.Count}: {string.Join(",", roof.ConvertAll(r => r.Length))})");
+        Expect(rise.Count == 0, $"ground walked on at the top of a rise hangs no icicles ({rise.Count})");
+        Expect(deck.Exists(r => r.Dx == 1 && r.Straight && r.Length == 18) && deck.Exists(r => r.Dx == -1 && r.Straight && r.Length == 18),
+            $"a bridge deck over a road has straight runs down both sides ({deck.Count})");
+        Expect(tree.Count > 0 && !tree.Exists(r => r.Straight), $"a lumpy canopy's edge is ragged, never an eave ({tree.Count})");
+        Expect(edges >= 60, $"every roof edge texel counts ({edges})");
+        // a roof sloping down to its eave hangs from the eave, not from the slope half a texel in
+        var slope = new float[] { 4f, 3.6f, 0f };
+        Expect(MathF.Abs(Icicles.EdgeZ(slope, 3, 1, 1, 0, 1, 0) - (3.6f - 0.2f - Icicles.LipM)) < 1e-4f, "an eave on a slope hangs from its lip");
+        var sites = new IcicleSite[Icicles.MaxIcicles];
+        List<EdgeRun> eaves = runs.FindAll(r => In(r, 8, 27, 8, 17) && r.Dy == 1);
+        int n = Icicles.Place(eaves, top, W, H, 0f, 0f, 4f, sites);
+        bool hung = true;
+        for (int i = 0; i < n; i++)
+            hung &= MathF.Abs(sites[i].Root.Y - 4.5f) < 1e-4f && MathF.Abs(sites[i].Root.Z - (3f - Icicles.LipM)) < 1e-4f
+                    && sites[i].Root.X is > 2f and < 7f && sites[i].Length is > 0f and <= 1f && sites[i].Out == new Vector2(0f, 1f);
+        Expect(n >= 4 && n <= 20 && hung, $"a 5 m eave at 4 a metre hangs a clustered few along its lip, pointing out ({n})");
+        int nt = Icicles.Place(tree, top, W, H, 0f, 0f, 4f, sites);
+        Expect(nt <= tree.Count && (nt == 0 || sites[0].Length <= Icicles.RaggedLength), $"a canopy gets at most one short icicle a run ({nt} of {tree.Count})");
+        n = Icicles.Place(runs, top, W, H, 0f, 0f, 4f, sites);
+        var start = new int[2];
+        Icicles.Bucket(sites, n, 0f, 0f, 1, 1, start);
+        Expect(start[0] == 0 && start[1] == n, "one bucket holds every site");
+    }
+
+    /// <summary>Icicles grow over minutes toward the snow lying, melt quicker than they grow, never overshoot, and none
+    /// stand indoors.</summary>
+    private static void IcicleGrowth()
+    {
+        Expect(Icicles.Target(0.8f, 0f, false) == 0.8f && MathF.Abs(Icicles.Target(0f, Icicles.FullDepthM * 0.5f, false) - 0.5f) < 1e-6f
+               && Icicles.Target(1f, 1f, true) == 0f, "the target follows the snow shown or lying; indoors it is none");
+        float g = Icicles.Grow(0f, 1f, 60f);
+        Expect(g > 0f && g < 0.1f, $"a minute of snow grows a little ice, not all of it ({g:F3})");
+        g = Icicles.Grow(0f, 1f, Icicles.GrowSec * 0.5f);
+        Expect(MathF.Abs(g - 0.5f) < 1e-4f, $"half the growth time grows half way ({g:F3})");
+        Expect(Icicles.Grow(0.9f, 1f, 1e5f) == 1f && Icicles.Grow(0.5f, 0.2f, 1e5f) == 0.2f, "growth and melt stop at the target");
+        float melt = 1f - Icicles.Grow(1f, 0f, 60f);
+        Expect(melt > 60f / Icicles.GrowSec && Icicles.Grow(1f, 0f, Icicles.MeltSec) == 0f, $"they melt quicker than they grow, and melt away ({melt:F3})");
+    }
+
+    /// <summary>Near water icicles hang thicker and longer: the distance map measures from the water, the weight is full
+    /// within 3 m and gone by 15 m, and a roof by the water gets more and longer icicles than the same roof inland.</summary>
+    private static void IcicleWater()
+    {
+        const int S = 20;
+        var key = new byte[S * S];
+        for (int y = 0; y < S; y++)
+        for (int x = 0; x <= 2; x++) key[Texel(x, y, S)] = 1;
+        float[] d = Icicles.WaterDistance(key, S, 1f);
+        Expect(d[Texel(1, 5, S)] == 0f && MathF.Abs(d[Texel(12, 5, S)] - 10f) < 1e-4f && MathF.Abs(d[Texel(5, 5, S)] - 3f) < 1e-4f,
+            $"the distance map counts metres from the water ({d[Texel(5, 5, S)]:F2}, {d[Texel(12, 5, S)]:F2})");
+        Expect(float.IsPositiveInfinity(Icicles.WaterDistance(new byte[S * S], S, 1f)[0]), "with no water every texel is infinitely far from it");
+        var near = new Icicles.WaterNear { Dist = d, Side = S, Ox = 0f, Oy = 0f, Tpm = 1f };
+        float w4 = Icicles.WaterWeight(near, new Vector2(4.5f, 5f)), w10 = Icicles.WaterWeight(near, new Vector2(10.5f, 5f));
+        float w19 = Icicles.WaterWeight(near, new Vector2(19.5f, 5f)), off = Icicles.WaterWeight(near, new Vector2(-5f, 5f));
+        Expect(w4 == 1f && w10 > 0f && w10 < 1f && w19 == 0f && off == 0f && Icicles.WaterWeight(null, Vector2.Zero) == 0f,
+            $"full within 3 m of water, fading by 15 m, none off the map or without one ({w4:F2} {w10:F2} {w19:F2})");
+        const int W = Side;
+        var top = new float[W * W];
+        var flat = new float[W * W];
+        for (int y = 8; y <= 17; y++)
+        for (int x = 8; x <= 27; x++) top[Texel(x, y)] = 3f;
+        var runs = new List<EdgeRun>();
+        Icicles.Scan(top, flat, flat, W, W, runs);
+        var wet = new Icicles.WaterNear { Dist = new float[W * W], Side = W, Ox = 0f, Oy = 0f, Tpm = 4f };
+        var plain = new IcicleSite[Icicles.MaxIcicles];
+        var boosted = new IcicleSite[Icicles.MaxIcicles];
+        int np = Icicles.Place(new List<EdgeRun>(runs), top, W, W, 0f, 0f, 4f, plain);
+        int nb = Icicles.Place(new List<EdgeRun>(runs), top, W, W, 0f, 0f, 4f, boosted, wet, 1f);
+        float mp = 0f, mb = 0f;
+        for (int i = 0; i < np; i++) mp += plain[i].Length / np;
+        for (int i = 0; i < nb; i++) mb += boosted[i].Length / nb;
+        Expect(nb > np * 1.4f && mb > mp * 1.1f, $"a roof by the water hangs more and longer icicles ({np} at {mp:F2} inland, {nb} at {mb:F2} by water)");
+        int n0 = Icicles.Place(new List<EdgeRun>(runs), top, W, W, 0f, 0f, 4f, boosted, wet, 0f);
+        Expect(n0 == np, $"a water boost of 0 treats water like any other ground ({n0} vs {np})");
     }
 }
