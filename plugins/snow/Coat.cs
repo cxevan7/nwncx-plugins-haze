@@ -70,7 +70,7 @@ internal static unsafe class Coat
             + "on the fallen. It melts off indoors or once the snow stops, and running sheds a little.");
         _s.Rate = Cx.Slider("coatrate", "Snow on clothes build rate", 0.25f, 4f, 0.25f, 1f,
             "How fast snow gathers on clothes: 1 covers a standing creature in about four minutes of heavy snow.", CxAbi.TierAdvanced);
-        _s.Max = Cx.Slider("coatmax", "Snow on clothes coverage", 0.1f, 1f, 0.05f, 0.7f,
+        _s.Max = Cx.Slider("coatmax", "Snow on clothes coverage", 0.1f, 1f, 0.05f, 0.6f,
             "How much of a standing creature's up-facing surfaces snow can cover. The fallen can end up buried whatever this says.",
             CxAbi.TierAdvanced);
         _s.DownList = Cx.Text("coatdown", "Snow on clothes: down rows", DownRowsDefault,

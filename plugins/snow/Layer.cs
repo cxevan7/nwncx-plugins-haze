@@ -2,6 +2,7 @@
 using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using CX.PluginSdk;
 
 namespace CX.Plugins.Snow;
 
@@ -52,6 +53,34 @@ internal static class Layer
     internal const float MPerCm = 0.01f;
     /// <summary>Cells across the largest area (32 tiles).</summary>
     internal const int MaxCells = 32;
+
+    /// <summary>The walkmesh cells an area's map spans: cx.snow's owner list less any cell outside an area's 32x32 tiles
+    /// (a stray cell would otherwise void the whole map). Null with <paramref name="why"/> when none is left.</summary>
+    internal static unsafe CxSnowCell[]? AreaCells(CxSnowService* sn, out int x0, out int y0, out int x1, out int y1, out string why)
+    {
+        x0 = y0 = int.MaxValue; x1 = y1 = int.MinValue;
+        int n = sn->GroundCells(null, 0);
+        var all = new CxSnowCell[Math.Max(n, 1)];
+        fixed (CxSnowCell* p = all) n = Math.Min(n, sn->GroundCells(p, n));
+        return AreaCells(all, n, out x0, out y0, out x1, out y1, out why);
+    }
+
+    /// <summary>The first <paramref name="n"/> of <paramref name="all"/> that lie within an area's tiles, and their span.</summary>
+    internal static CxSnowCell[]? AreaCells(CxSnowCell[] all, int n, out int x0, out int y0, out int x1, out int y1, out string why)
+    {
+        x0 = y0 = int.MaxValue; x1 = y1 = int.MinValue;
+        var kept = new List<CxSnowCell>(n);
+        for (int i = 0; i < n; i++)
+            if ((uint)all[i].X < MaxCells && (uint)all[i].Y < MaxCells) kept.Add(all[i]);
+        foreach (CxSnowCell c in kept)
+        {
+            x0 = Math.Min(x0, c.X); y0 = Math.Min(y0, c.Y);
+            x1 = Math.Max(x1, c.X); y1 = Math.Max(y1, c.Y);
+        }
+        why = n == 0 ? "cx.snow lists no walkmesh cells" : kept.Count == 0 ? $"all {n} walkmesh cell(s) lie outside an area's tiles"
+            : kept.Count < n ? $"{n - kept.Count} of {n} walkmesh cell(s) outside the area dropped" : "";
+        return kept.Count == 0 ? null : kept.ToArray();
+    }
     /// <summary>surfacemat.2da rows snow lies on: the ground a dry step sounds on (CX's <c>Weather.DrySurfaces</c>, rows
     /// 1 3 4 5 10 14 20 22), plus Mud 13 and Snow 19 -- a winter tileset's ground is the Snow row, which the step's set
     /// leaves out because it already sounds of snow. ponytail: stock row ids; read the <c>Label</c> column if a server

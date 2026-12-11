@@ -1,5 +1,6 @@
 // cx.shader slot "coat": snow gathered on a creature's clothes, hat and weapon. <coat> (0..1, cx.creature set_coat)
-// lowers the slope snow holds on, from the flattest tops at a dusting to everything but the undersides near 1. The edge
+// lowers the slope snow holds on, from the flattest tops at a dusting to most upper faces near 1, in clumps that join
+// as it deepens; a thin coat lets the cloth show through. The edge
 // is broken by noise in the part's own frame (world minus its origin), so it rides the body rather than swimming.
 
 /// A hash of a lattice point, 0..1.
@@ -27,12 +28,16 @@ void CxPlugCoat(CxDraw d, float coat, vec3 world, vec3 Ng, vec3 V, inout vec3 N,
 {
     vec3 local = world - d.model[3].xyz;
     float n = 0.65 * CxCoatNoise(local * 9.0) + 0.35 * CxCoatNoise(local * 31.0);
-    float up = mix(Ng.z, N.z, 0.5) + (n - 0.5) * 0.45;
-    // the slope snow holds on: only the flattest tops at a dusting, nearly every upper face when buried
-    float holds = mix(0.92, -0.05, coat);
-    float cover = smoothstep(holds - 0.10, holds + 0.10, up);
-    cover *= smoothstep(-0.02, 0.12, Ng.z);   // never on a face looking down
-    cover *= smoothstep(0.0, 0.06, coat);
+    float up = mix(Ng.z, N.z, 0.5) + (n - 0.5) * 0.35;
+    // the slope snow holds on: shoulders, hat brims and forearms first; the sides only once buried
+    float holds = mix(0.95, 0.05, coat * coat);
+    float cover = smoothstep(holds - 0.08, holds + 0.08, up);
+    cover *= smoothstep(0.05, 0.25, Ng.z);   // never on a face looking down or sideways
+    // it sits in clumps, joining up as it deepens
+    float clump = CxCoatNoise(local * 4.0 + vec3(7.1, 3.3, 1.9));
+    cover *= smoothstep(0.75 - 0.6 * coat, 0.9 - 0.5 * coat, clump);
+    // a thin coat is a dusting the cloth shows through
+    cover *= mix(0.45, 0.95, coat) * smoothstep(0.0, 0.06, coat);
     if (cover <= 0.0) return;
     // a few grains catch the light where the view meets them
     float grain = step(0.985, CxCoatHash(floor(local * 140.0)));

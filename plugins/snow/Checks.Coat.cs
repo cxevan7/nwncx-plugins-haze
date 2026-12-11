@@ -57,6 +57,13 @@ internal static unsafe partial class Checks
         Expect(rows.DownRows[3] && rows.DownRows[7] && rows.DownRows[9] && !rows.DownRows[5] && !rows.DownRows[10],
             "the down rows knob reads numbers and either-way ranges and skips the rest");
 
+        // the ground map's cells: a stray cell outside an area's tiles is dropped, not the whole map
+        CxSnowCell[] cells = [new() { X = 2, Y = 3 }, new() { X = -1, Y = 0 }, new() { X = 4, Y = 40 }, new() { X = 5, Y = 1 }];
+        CxSnowCell[]? kept = Layer.AreaCells(cells, cells.Length, out int kx0, out int ky0, out int kx1, out int ky1, out string why);
+        Expect(kept is { Length: 2 } && kx0 == 2 && ky0 == 1 && kx1 == 5 && ky1 == 3 && why.Contains("2 of 4"),
+            $"walkmesh cells outside an area's tiles are dropped and the rest mapped ({why})");
+        Expect(Layer.AreaCells(cells, 0, out _, out _, out _, out _, out why) == null && why.Length > 0, "no cells, no map, and a reason");
+
         // the table: two bodies, one fallen; a tick while it snows tracks and coats both, and the fallen more
         var s = new Coat.CoatState();
         _sink.Set.Clear();

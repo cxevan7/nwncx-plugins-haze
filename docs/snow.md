@@ -87,7 +87,7 @@ that catch the light, rougher and non-metallic.
 |---|---|---|---|---|
 | `coat` | Snow on clothes | toggle | on | user |
 | `coatrate` | Snow on clothes build rate | slider 0.25–4 step 0.25 | 1 | advanced |
-| `coatmax` | Snow on clothes coverage | slider 0.1–1 step 0.05 | 0.7 | advanced |
+| `coatmax` | Snow on clothes coverage | slider 0.1–1 step 0.05 | 0.6 | advanced |
 | `coatdown` | Snow on clothes: down rows | text | `5,17-21` | advanced |
 
 `/snow` adds the bodies tracked, how many are down and the deepest coat; `/snowcheck` checks the build, the melt, the

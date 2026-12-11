@@ -111,6 +111,8 @@ internal static unsafe class Icicles
         public long LastTicks, T0;
         /// <summary>The last build's books, for /snow.</summary>
         public int Straight, Ragged, Edges, ByWater;
+        /// <summary>Why the last build found no ground, for /snow.</summary>
+        public string Why = "";
     }
 
     /// <summary>The inputs a build depends on: a change in any rebuilds once it holds still.</summary>
@@ -450,20 +452,10 @@ internal static unsafe class Icicles
         long t0 = Stopwatch.GetTimestamp();
         CxSnowService* sn = s.Sn;
         s.Scene = sn->GroundScene();
-        s.Count = 0;
+        s.Count = s.Straight = s.Ragged = s.Edges = s.ByWater = 0;
         s.Fresh = true;
         s.Gen++;
-        int n = sn->GroundCells(null, 0);
-        var cells = new CxSnowCell[Math.Max(n, 1)];
-        fixed (CxSnowCell* p = cells) n = Math.Min(n, sn->GroundCells(p, n));
-        if (n == 0) return;
-        int cx0 = int.MaxValue, cy0 = int.MaxValue, cx1 = int.MinValue, cy1 = int.MinValue;
-        for (int i = 0; i < n; i++)
-        {
-            cx0 = Math.Min(cx0, cells[i].X); cy0 = Math.Min(cy0, cells[i].Y);
-            cx1 = Math.Max(cx1, cells[i].X); cy1 = Math.Max(cy1, cells[i].Y);
-        }
-        if (cx1 - cx0 >= Layer.MaxCells || cy1 - cy0 >= Layer.MaxCells || cx0 < 0 || cy0 < 0) return;
+        if (Layer.AreaCells(sn, out int cx0, out int cy0, out int cx1, out int cy1, out s.Why) == null) return;
         float cell = sn->GroundCell();
         int w = (int)((cx1 - cx0 + 1) * cell * TexelsPerM), h = (int)((cy1 - cy0 + 1) * cell * TexelsPerM);
         BuildState b = _b;
@@ -575,6 +567,8 @@ internal static unsafe class Icicles
         IcicleState s = _s;
         if (s.Pass < 0) return "icicles: not on this CX (cx.pass before v3)";
         if (!Cx.GetBool(s.On)) return "icicles off";
+        if (s.Built == default) return "icicles: not built yet (waiting for the walkmesh to hold still)";
+        if (s.Count == 0 && s.Straight + s.Ragged == 0 && s.Why.Length > 0) return $"icicles: none -- {s.Why}";
         var sb = new StringBuilder($"icicles: {s.Count} along {s.Straight} straight and {s.Ragged} ragged edge run(s), grown {s.Grow * 100f:F0}%");
         if (s.Melt > 0.01f) sb.Append($", dripping {s.Melt * 100f:F0}%");
         return sb.ToString();

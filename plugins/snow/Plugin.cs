@@ -261,7 +261,7 @@ internal static unsafe class Plugin
         Ground.GroundState g = _s.Ground;
         CxWeatherState w = Weather();
         float depth = DepthNow(w.Snow, w.SnowStrength);
-        string layer = !Cx.GetBool(_s.StandIn) ? "snow layer off" : g.W == 0 ? "snow layer: no ground map"
+        string layer = !Cx.GetBool(_s.StandIn) ? "snow layer off" : g.W == 0 ? $"snow layer: no ground map ({(g.BuiltFrom < 0 ? $"waiting for the walkmesh to hold still, serial {_s.Sn->GroundSerial()}" : g.Why)})"
             : $"snow layer {(depth >= Layer.MinLayerM ? $"{depth * 100f:F0} cm" : "idle")} over a {g.W}x{g.H} ground map ({g.Snowable} texels hold snow)";
         int slot = Cx.GetInt(_s.Slot), cm = 0;
         string server = slot <= 0 ? "server depth: off (local snow)"

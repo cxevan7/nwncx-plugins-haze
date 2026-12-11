@@ -23,6 +23,8 @@ internal static unsafe class Ground
         public float BuiltRise = -1f;
         public uint Scene;
         public int Cells, Faces, Snowable;
+        /// <summary>Why the last raster made no map, or what it dropped, for /snow and the log.</summary>
+        public string Why = "not rastered yet";
         /// <summary>CX's water surface map the raster kept snow off of (its serial, -1 = none), and the texels it took.</summary>
         public long WaterFrom = -1;
         public int UnderWater;
@@ -72,19 +74,15 @@ internal static unsafe class Ground
         s.UnderWater = 0;
         long t0 = Stopwatch.GetTimestamp();
         s.Scene = sn->GroundScene();
-        int n = sn->GroundCells(null, 0);
-        var cells = new CxSnowCell[Math.Max(n, 1)];
-        fixed (CxSnowCell* p = cells) n = Math.Min(n, sn->GroundCells(p, n));
+        CxSnowCell[]? cells = Layer.AreaCells(sn, out int cx0, out int cy0, out int cx1, out int cy1, out s.Why);
+        int n = cells?.Length ?? 0;
         s.Cells = n;
-        if (n == 0) { s.W = s.H = 0; s.Gen++; return; }
-        int cx0 = int.MaxValue, cy0 = int.MaxValue, cx1 = int.MinValue, cy1 = int.MinValue;
-        for (int i = 0; i < n; i++)
+        if (cells == null)
         {
-            cx0 = Math.Min(cx0, cells[i].X); cy0 = Math.Min(cy0, cells[i].Y);
-            cx1 = Math.Max(cx1, cells[i].X); cy1 = Math.Max(cy1, cells[i].Y);
+            s.W = s.H = 0; s.Gen++;
+            Cx.Log($"ground map: none -- {s.Why} (scene {s.Scene}, walkmesh serial {sn->GroundSerial()})");
+            return;
         }
-        // an area is at most 32x32 tiles; a wider span is a torn-down owner list, not ground to map
-        if (cx1 - cx0 >= Layer.MaxCells || cy1 - cy0 >= Layer.MaxCells || cx0 < 0 || cy0 < 0) { s.W = s.H = 0; s.Gen++; return; }
         float cell = sn->GroundCell();
         int w = (int)((cx1 - cx0 + 1) * cell * Layer.GroundTexelsPerM), h = (int)((cy1 - cy0 + 1) * cell * Layer.GroundTexelsPerM);
         BuildState b = _b;
@@ -103,6 +101,7 @@ internal static unsafe class Ground
         s.Map = pairs; s.Walk = walk; s.W = w; s.H = h; s.OriginX = b.Ox; s.OriginY = b.Oy; s.Faces = b.Faces;
         s.Gen++;
         b.Height = b.Drawn = []; b.Snow = b.None = [];
+        if (s.Why.Length > 0) Cx.Log($"ground map: {s.Why}");
         Cx.Log($"ground map {w}x{h} at {1f / Layer.GroundTexelsPerM:F2} m from {n} walkmesh cell(s), {s.Faces} face(s), "
              + $"{lifted} texel(s) raised to the drawn ground (up to {rise * 100f:F0} cm), {s.Snowable} texel(s) snow lies on, {s.UnderWater} under water, in {(Stopwatch.GetTimestamp() - t0) * 1000 / Stopwatch.Frequency} ms");
     }
