@@ -92,8 +92,10 @@ vec4 CxSnowSurface(vec2 p, float open, bool carve, float blur)
         packed = c.x;
         d = d * (1.0 - c.x * uSnowDepthP.y) + d * c.y * uSnowDepthP.z;
     }
-    // only snow too thin to draw sinks out of sight, on a ramp rather than a step: a print's floor is packed snow, not a hole to the ground
-    float top = mix(g.x - CX_SNOWL_SINK, g.x + d, smoothstep(0.0, uSnowDepthP.w, base));
+    // thin snow slopes down under the ground over the last half of the depth, never a cliff: a print's floor is packed
+    // snow, not a hole to the ground, and a sheltered spot's edge is a feathered bank, not a wall of slivers
+    float ramp = max(uSnowDepthP.w, 0.5 * uSnowDepthP.x);
+    float top = g.x + d - CX_SNOWL_SINK * (1.0 - smoothstep(0.0, ramp, base));
     return vec4(top, d, packed, g.x);
 }
 #endif

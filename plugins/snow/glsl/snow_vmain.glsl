@@ -19,16 +19,17 @@ float CxSnowCoarse(vec2 p, vec2 along, float open, bool carve)
 
 /// Metres the shelter is averaged over around a vertex (at least a cell): one cover texel under a canopy is speckled,
 /// and read bare the layer flipped between full and sunk vertex to vertex, standing up in spikes.
-const float CX_SNOWL_OPEN_SPAN = 0.6;
+const float CX_SNOWL_OPEN_SPAN = 1.2;
 
-/// The share of the sky over <c>p</c> at height <c>z</c>, averaged over a cross <c>r</c> metres wide.
+/// The share of the sky over <c>p</c> at height <c>z</c>, averaged over a 3x3 tent <c>r</c> metres wide.
 float CxSnowOpenSoft(vec2 p, float z, float r)
 {
     const vec3 up = vec3(0.0, 0.0, 1.0);
-    float h = 0.5 * r;
-    return 0.36 * CxWetOpenFast(vec3(p, z), up, 1.0)
-         + 0.16 * (CxWetOpenFast(vec3(p + vec2(h, h), z), up, 1.0) + CxWetOpenFast(vec3(p + vec2(-h, h), z), up, 1.0)
-                 + CxWetOpenFast(vec3(p + vec2(h, -h), z), up, 1.0) + CxWetOpenFast(vec3(p + vec2(-h, -h), z), up, 1.0));
+    float h = 0.5 * r, sum = 0.0;
+    for (int j = -1; j <= 1; j++)
+    for (int i = -1; i <= 1; i++)
+        sum += float((2 - abs(i)) * (2 - abs(j))) * CxWetOpenFast(vec3(p + vec2(i, j) * h, z), up, 1.0);
+    return sum / 16.0;
 }
 
 void main()
