@@ -6,10 +6,10 @@ namespace CX.Plugins.Snow;
 internal static class Glsl
 {
     /// <summary>The plugin's own libraries' prefixes; any other include is CX's.</summary>
-    private static readonly string[] OwnPrefixes = ["snow_", "icicle_"];
+    private static readonly string[] OwnPrefixes = ["snow_"];
     private const string Include = "#include \"";
 
-    /// <summary>Stage <paramref name="name"/> with every include of the plugin's own (snow_*, icicle_*) replaced by that file's text.</summary>
+    /// <summary>Stage <paramref name="name"/> with every include of the plugin's own (snow_*) replaced by that file's text.</summary>
     internal static string Stage(string name) => Splice(Read(name), 0);
 
     private static string Splice(string text, int depth)

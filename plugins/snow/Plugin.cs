@@ -62,9 +62,7 @@ internal static unsafe class Plugin
         _s.Pass = DeclarePass(self);
         if (_s.Pass < 0) { Cx.Log($"cx.pass refused the layer ({_s.Pass}) -- not loaded"); return 1; }
         Coat.Init(_s.Wx, _s.Sn);
-        Icicles.Init(self, _s.Ps, _s.Wx, _s.Sn, _s.Wa);
         Cx.Command("snow", "Says how deep the snow you stand in lies, and what the server holds.", &OnStats);
-        Cx.Command("icicles", "Lists the icicles nearest you and what each hangs from.", &OnIcicles);
         Cx.Command("snowcheck", "Runs the snow layer's own checks.", &OnCheck);
         Cx.Log("loaded");
         return 0;
@@ -255,15 +253,6 @@ internal static unsafe class Plugin
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
     private static void OnStats(void* user, byte* args, byte* reply, int cap) => Cx.Reply(reply, cap, Stats());
 
-    /// <summary>/icicles: said and logged, so cx.log keeps it.</summary>
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
-    private static void OnIcicles(void* user, byte* args, byte* reply, int cap)
-    {
-        string say = Icicles.Nearest(4);
-        Cx.Log(say);
-        Cx.Reply(reply, cap, say);
-    }
-
     /// <summary>The layer, its ground map, and what the server holds: its slot, the raw value there and the depth drawn
     /// from it, so a stale value shows.</summary>
     private static string Stats()
@@ -277,7 +266,7 @@ internal static unsafe class Plugin
         string server = slot <= 0 ? "server depth: off (local snow)"
             : $"server slot {slot} = {(_s.Wx->ScriptableInt(slot, &cm) != 0 ? $"{cm} cm" : "unresolved")}, drawn {_s.Fill.ServerM * 100f:F1} cm, "
               + $"{(Stopwatch.GetTimestamp() - _s.Fill.SnapTicks) / (float)Stopwatch.Frequency:F0} s since arrival";
-        return $"{layer}; {server}; {Strides()}; {Under(depth)}; {Coat.Stats()}; {Icicles.Stats()}";
+        return $"{layer}; {server}; {Strides()}; {Under(depth)}; {Coat.Stats()}";
     }
 
     /// <summary>The wading books: whether footfalls reach the plugin, join into strides and plough.</summary>

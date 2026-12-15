@@ -15,10 +15,6 @@ Under Graphics > Plugins > Snow you stand in, saved as `plugin_snow.<key>`:
 | `depth` | Snow depth you stand in (cm) | slider 0–40 step 1 | 15 | advanced | was `weather.snowlayerdepth` |
 | `buildtime` | Snow depth build-up time (s) | slider 60–7200 step 60 | 1200 | advanced | was `weather.snowlayertime` |
 | `slot` | Server snow depth slot | choice Off, 1–16 | 5 | user, per server, server may hold | was `weather.snowlayerslot` (chat only, default 0) |
-| `icicles` | Icicles | toggle | on | advanced | needs cx.pass v3 |
-| `icicledensity` | Icicles per metre of eave | slider 1–12 step 0.5 | 5 | advanced | ragged edges get only a few |
-| `iciclelength` | Longest icicle (cm) | slider 10–150 step 5 | 60 | advanced | |
-| `iciclewater` | More icicles near water | slider 0–3 step 0.25 | 1 | advanced | extra density within 3 m of water, fading by 15 m |
 
 `slot` is the `SetShaderUniformInt` slot a server sends the area's snow depth on, in cm. It is kept per server address,
 so each server the player visits remembers its own slot, and a server may hold it through `cx_policy` under
@@ -27,42 +23,7 @@ server that sends nothing there, the slot reads 0 cm and no layer stands until t
 
 Commands: `/snow` says the layer's depth, its ground map and what the server holds; `/snowcheck` runs the plugin's own
 checks (the raster, settle and lift of the ground map, the rings, the fill and the server follow, the furrow, the
-stages it hands over, snow on clothes, and the icicles' edge finder, placement, water weighting and growth).
-
-## Icicles
-
-Clear icicles hang from the edges of what blocks the sky well above the ground. When the walkmesh, the water map or a
-setting changes (and then holds still for half a second), the plugin rasters the area at 25 cm: the lowest and highest
-walkmesh face over each texel (cx.snow `walk_faces`) and the top of the drawn tiles that are not walls (`tile_tris`).
-A texel is an edge toward a neighbour when something stands at least 0.6 m (at most 25 m) over that neighbour's ground,
-at least 1.2 m clear of the texel's own lowest face (so a cliff top or a deck walked on is ground, not a blocker, except
-within 3 m of water, where a ledge walked on drips into it), and
-the neighbour has nothing more than 0.6 m over its ground (open sky). The top it hangs from must be near flat (no steeper than 45
-degrees: a roof, a ledge, a rock's crown); a steep face seen from above steps up a texel at a time and is no lip. A top within
-50 cm of water on CX's water map is the water's own surface (a lake over a lower bed reads like a roof from the
-walkmesh), and its edge is a shore that hangs none. Edge texels in a line, stepping no more than
-30 cm, make a run; a run 2 m or longer with less than 12 cm of second difference is an eave, a deck side or a ledge,
-anything else a ragged edge (a canopy). Eaves get clusters of icicles of mixed length at the density setting; one in
-five ragged runs gets a single short one. Near water (cx.water v2 `surface_cover`, measured by a chamfer distance map)
-the density rises by `iciclewater` and icicles grow up to half again as long, fully within 3 m, fading out by 15 m.
-Placeables are not in the tile triangles, so a house placed as a placeable hangs none.
-
-Each site carries how near water it hangs and how milky its ice is. By water the ice is clear spray ice: the radius is
-a taper times four seeded bulbs, with an onion-shaped drop, a narrow neck and a short spike near the tip, refracting
-hardest with the brightest rim. Away from water, seep ice off a low ledge or wall top (under 3 m) is milky white with
-ropey ridges and a wide root, nearly opaque but thin at its edges; a long one that nearly reaches the ground freezes into
-it on a lumpy mound. High eaves are between the two. Every eave icicle grows out of a strip of glaze (a skin under the
-edge and a lip down its face); one in eight grows a fused twin and one in seven is a nub. Inside, the ice has noise-driven
-frost streaks and trapped bubbles, and rime at the root.
-
-They grow toward the snow shown (or lying depth, full at 10 cm) over 15 minutes and melt over 5; an area entered with
-snow lying has them already (for a minute after the area's map is built the growth takes the snow's target outright,
-as the server's depth lands a few seconds after the area). `/icicles` lists the four nearest the focus with what each
-hangs from (the edge's top, the ground beside it, any steep face through it), and logs the list. None draw indoors (cx.weather interior) or with no snow. They draw within 70 m of the focus
-through cx.pass v3 at `after.transparent`, reading the scene copy (`CX_PASS_SCENE`): tapered, rippled, slightly bent
-cones with a rime collar at the root and a drip bead at the tip that swells and falls quicker while they melt; the ice
-refracts the scene behind (never something in front of it), takes a faint blue-white tint, brightens at its rim and
-catches the sun and the sky.
+stages it hands over, and snow on clothes).
 
 ## Water
 
