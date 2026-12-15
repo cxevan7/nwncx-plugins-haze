@@ -17,6 +17,20 @@ float CxSnowCoarse(vec2 p, vec2 along, float open, bool carve)
     return mix(a, b, t - t0);
 }
 
+/// Metres the shelter is averaged over around a vertex (at least a cell): one cover texel under a canopy is speckled,
+/// and read bare the layer flipped between full and sunk vertex to vertex, standing up in spikes.
+const float CX_SNOWL_OPEN_SPAN = 0.6;
+
+/// The share of the sky over <c>p</c> at height <c>z</c>, averaged over a cross <c>r</c> metres wide.
+float CxSnowOpenSoft(vec2 p, float z, float r)
+{
+    const vec3 up = vec3(0.0, 0.0, 1.0);
+    float h = 0.5 * r;
+    return 0.36 * CxWetOpenFast(vec3(p, z), up, 1.0)
+         + 0.16 * (CxWetOpenFast(vec3(p + vec2(h, h), z), up, 1.0) + CxWetOpenFast(vec3(p + vec2(-h, h), z), up, 1.0)
+                 + CxWetOpenFast(vec3(p + vec2(h, -h), z), up, 1.0) + CxWetOpenFast(vec3(p + vec2(-h, -h), z), up, 1.0));
+}
+
 void main()
 {
     int quad = gl_VertexIndex / 6;
@@ -36,7 +50,8 @@ void main()
     bool inner = uSnowRing.x > 0.5;
     vec2 g = CxSnowGroundAt(p);
     // the share of the sky over this point: under a roof or an awning nothing settles
-    float open = g.y > 0.0 ? CxWetOpenFast(vec3(p, g.x), vec3(0.0, 0.0, 1.0), 1.0) : 0.0;
+    float span = max(cell, CX_SNOWL_OPEN_SPAN);
+    float open = g.y > 0.0 ? CxSnowOpenSoft(p, g.x, span) : 0.0;
     vec4 s = CxSnowSurface(p, open, inner, cell * CX_SNOWL_CARVE_BLUR);
     float z = s.x;
     if (inner && s.y >= uSnowDepthP.w)
@@ -47,8 +62,11 @@ void main()
     }
     // the slope of the uncarved surface, a cell either side: the fragment adds the prints' own, which the grid saws
     float e = max(cell, 0.05);
-    float hx = CxSnowSurface(p + vec2(e, 0.0), open, false, 0.0).x - CxSnowSurface(p - vec2(e, 0.0), open, false, 0.0).x;
-    float hy = CxSnowSurface(p + vec2(0.0, e), open, false, 0.0).x - CxSnowSurface(p - vec2(0.0, e), open, false, 0.0).x;
+    // each side's own shelter, so a drift thinning under a canopy lights as the slope it is
+    float hx = CxSnowSurface(p + vec2(e, 0.0), CxSnowOpenSoft(p + vec2(e, 0.0), g.x, span), false, 0.0).x
+             - CxSnowSurface(p - vec2(e, 0.0), CxSnowOpenSoft(p - vec2(e, 0.0), g.x, span), false, 0.0).x;
+    float hy = CxSnowSurface(p + vec2(0.0, e), CxSnowOpenSoft(p + vec2(0.0, e), g.x, span), false, 0.0).x
+             - CxSnowSurface(p - vec2(0.0, e), CxSnowOpenSoft(p - vec2(0.0, e), g.x, span), false, 0.0).x;
     vNrm = normalize(vec3(-hx, -hy, 2.0 * e));
     vWorld = vec3(p, z);
     gl_Position = uVP * vec4(vWorld, 1.0);
