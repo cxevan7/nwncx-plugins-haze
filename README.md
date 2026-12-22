@@ -6,7 +6,6 @@ features live here.
 
 | Plugin | What it does |
 | --- | --- |
-| `wake` | Water that reacts: wading bodies, footfalls, waterfalls, wind sea, shore break and foam that lingers |
 | `ice` | Ponds and streams freeze while it snows and thaw after, turning solid near full freeze |
 | `snow` | Lying snow with depth, carved by footprints and furrowed by bodies wading through it |
 | `looks` | CX's optional surface looks |
@@ -33,7 +32,7 @@ from a source you trust, and check the index's signature.
 - `sdk/`: the CX plugin SDK, vendored from CX at the commit in `sdk/CX_REVISION` (89ca0c7797f6). The
   C ABI (`sdk/cx_plugin.h`, `sdk/services/*.h`) belongs to CX; update it here only from a CX commit.
 - `tools/`: building and signing.
-- `tests/`: plugin checks that run without the game (`dotnet run --project tests/wake`).
+- `tests/`: plugin checks that run without the game (`dotnet run --project tests/snow`).
 - `examples/`: a shader-only plugin and a C plugin.
 
 ## Building
